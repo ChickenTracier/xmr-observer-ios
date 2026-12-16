@@ -19,11 +19,17 @@
 
 应用分别查询三个侧链，付款合计按 coinbase 交易 ID 和交易内部输出索引去重。当部分侧链不可用或缓存过期时，概览会明确标注部分或缓存总额，并保留各侧链最后成功更新时间。历史付款初始加载 90 天，每次同步会按侧链高度继续回填份额。可验证的重组保留在历史中并从链上付款汇总扣除。
 
+### GitHub Actions 产物
+
+推送 `main` 会触发 **Build IPA**。它只归档和打包 Release 构建，在运行页的 Artifacts 下载 `XMRObserver-unsigned-IPA`。ZIP 内的 `XMRObserver-unsigned.ipa` 面向 arm64 真机，安装前需要使用与 App 和 Widget 匹配的 Apple 签名。
+
+独立的 **Tests** 工作流在 Pull Request 时运行，也可在 Actions 页面手动启动。它会上传 XCTest 结果。
+
 ### 真机、签名和 Widget
 
 - 在 `ios/project.yml` 将 App 和 Widget bundle ID 改成您团队拥有的 ID。Widget ID 必须以 App ID 加点开头。修改 `APP_GROUP`，重新执行 `xcodegen generate`。
 - 在 Apple Developer 配置 App ID、Widget ID 及 App Group。两个 Target 关联同一个 App Group。在 Xcode 的 Signing & Capabilities 为两个 Target 选择同一团队，按需启用自动签名。
-- 使用真机验证 App Group、BGTask 和本地通知授权。App Store / TestFlight 分发需要具备相应权限的 Apple Developer Program 团队。CI 产出的是模拟器 App。
+- 使用真机验证 App Group、BGTask 和本地通知授权。App Store / TestFlight 分发需要具备相应权限的 Apple Developer Program 团队。CI 同时提供面向真机的未签名 Release IPA 和单独的模拟器测试结果。
 
 ### 数据和通知
 

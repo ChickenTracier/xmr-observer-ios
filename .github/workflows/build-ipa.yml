@@ -1,0 +1,97 @@
+name: Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner
+        type: choice
+        default: xcode-27
+        options:
+          - xcode-27
+          - macos-15-intel
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: Build iPhone and iPad IPA
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode on Intel runner
+        if: inputs.runner == 'macos-15-intel'
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+      - name: Verify Xcode version
+        env:
+          EXPECTED_XCODE: ${{ inputs.runner == 'macos-15-intel' && '26.3' || '27' }}
+        run: |
+          version=$(xcodebuild -version)
+          printf '%s\n' "$version"
+          case "$version" in
+            "Xcode $EXPECTED_XCODE"* ) ;;
+            * ) exit 1 ;;
+          esac
+      - name: Install XcodeGen
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip \
+            --output "$RUNNER_TEMP/xcodegen.zip"
+          printf '%s  %s\n' 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b "$RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Archive Release for iPhone and iPad
+        working-directory: ios
+        run: |
+          xcodebuild archive -scheme XMRObserver -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/XMRObserver.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Package and verify unsigned IPA
+        run: |
+          app="$RUNNER_TEMP/XMRObserver.xcarchive/Products/Applications/XMRObserver.app"
+          widget="$app/PlugIns/XMRWidgets.appex"
+          xcrun lipo -verify_arch arm64 "$app/XMRObserver"
+          xcrun lipo -verify_arch arm64 "$widget/XMRWidgets"
+          stage="$RUNNER_TEMP/ipa"
+          ipa="$RUNNER_TEMP/XMRObserver-unsigned.ipa"
+          mkdir -p "$stage/Payload"
+          ditto "$app" "$stage/Payload/XMRObserver.app"
+          ditto -c -k --keepParent "$stage/Payload" "$ipa"
+          python3 - "$ipa" <<'PY'
+          import plistlib
+          import sys
+          import zipfile
+
+          targets = {
+              "Payload/XMRObserver.app": ("XMRObserver", "app.xmrobserver.monitor"),
+              "Payload/XMRObserver.app/PlugIns/XMRWidgets.appex": ("XMRWidgets", "app.xmrobserver.monitor.widgets"),
+          }
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              if damaged := ipa.testzip():
+                  sys.exit(f"Invalid ZIP entry: {damaged}")
+              for path, (executable, bundle_id) in targets.items():
+                  ipa.getinfo(f"{path}/{executable}")
+                  info = plistlib.loads(ipa.read(f"{path}/Info.plist"))
+                  if info.get("CFBundleIdentifier") != bundle_id or info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]:
+                      sys.exit(f"Invalid iOS device bundle: {path}")
+                  if info.get("MinimumOSVersion") != "18.0":
+                      sys.exit(f"Unexpected deployment target: {path}")
+          PY
+      - name: Upload IPA
+        id: ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: XMRObserver-unsigned-IPA
+          path: ${{ runner.temp }}/XMRObserver-unsigned.ipa
+          if-no-files-found: error
+      - name: Publish build summary
+        env:
+          IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
+        run: |
+          printf '### Release archive\n\n[Download XMRObserver-unsigned.ipa](%s)\n\n' "$IPA_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Device architecture: arm64. This IPA requires Apple signing before installation.\n' >> "$GITHUB_STEP_SUMMARY"
