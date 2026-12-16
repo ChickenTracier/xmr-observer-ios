@@ -16,7 +16,7 @@ struct AnalyticsView: View {
         List {
             Section("Analysis period") {
                 Picker("Sidechain", selection: $chain) {
-                    ForEach(profile?.chain.concrete ?? Chain.auto.concrete) { Text($0.label).tag($0) }
+                    ForEach(Chain.observed) { Text($0.label).tag($0) }
                 }
                 PeriodPicker(range: $range, start: $start, end: $end)
                 Stepper("Share probability horizon · \(horizon) h", value: $horizon, in: 1...168)
@@ -74,9 +74,6 @@ struct AnalyticsView: View {
             } else {
                 ContentUnavailableView("Analysis unavailable", systemImage: "chart.bar.xaxis", description: Text("Synchronize an indexed miner and choose a period."))
             }
-        }
-        .onChange(of: profile?.id, initial: true) { _, _ in
-            if let profile, !profile.chain.concrete.contains(chain) { chain = profile.chain.concrete.first ?? .nano }
         }
     }
 

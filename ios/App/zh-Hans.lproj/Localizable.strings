@@ -7,8 +7,6 @@
 "Active shares" = "有效份额数";
 "Active uncle" = "有效叔块份额";
 "Activity" = "动态";
-"Add a miner" = "添加矿工";
-"Add miner" = "添加矿工";
 "Address has no miner record on this sidechain." = "此侧链无该地址的矿工记录。";
 "All events" = "全部事件";
 "All sidechains" = "全部侧链";
@@ -32,14 +30,10 @@
 "Coverage during sampled time" = "采样时段的 PPLNS 覆盖率";
 "Current pool effort" = "当前矿池出块努力值";
 "Custom" = "自定义";
-"Custom HTTPS Observer URL" = "自定义 HTTPS Observer 地址";
 "Daily report" = "日报";
-"Default miner" = "默认矿工";
 "Discoveries" = "发现份额数";
-"Display name" = "显示名称";
 "Donation hashrate (provider value)" = "捐赠算力（服务方数值）";
 "Donation workers" = "捐赠矿工数";
-"Edit miner" = "编辑矿工";
 "Effective PPLNS weight" = "PPLNS 有效权重";
 "Effective height" = "生效高度";
 "Effective height reflects uncle inclusion." = "生效高度反映叔块被纳入的高度。";
@@ -84,8 +78,6 @@
 "Median interarrival" = "份额间隔中位数";
 "Median share effort" = "份额努力值中位数";
 "Miner" = "矿工";
-"Miner identity" = "矿工标识";
-"Miner profiles" = "矿工配置";
 "Miner registration" = "矿工注册";
 "Minutes between shares" = "份额间隔（分钟）";
 "Modeled payout probability over sampled time" = "采样时段的模型付款概率";
@@ -116,7 +108,6 @@
 "Observer tip confirmations" = "基于 Observer 链尖的确认数";
 "Observer unavailable" = "Observer 不可用";
 "Open Observer payout proof" = "打开 Observer 付款证明";
-"Open Settings to add a public Monero address." = "请前往设置添加门罗币公开地址。";
 "Optional estimates" = "可选估算参数";
 "Orphan rate" = "孤块率";
 "Orphan rate · %lld%%" = "孤块率 · %lld%%";
@@ -152,8 +143,6 @@
 "Raffle eligibility changed" = "抽奖资格变更";
 "Raffle won" = "抽奖中奖";
 "Refresh Observer" = "刷新 Observer";
-"Remove" = "移除";
-"Remove miner and cached history?" = "移除此矿工与缓存历史？";
 "Reorganized" = "已重组";
 "Report notes" = "报告说明";
 "Request notification permission" = "请求通知权限";
@@ -198,3 +187,10 @@
 "Weekly report" = "周报";
 "XMRig donation (%)" = "XMRig 捐赠比例（%）";
 "iOS schedules standalone refresh opportunistically. Refresh intervals and real-time notification delivery vary." = "独立模式由 iOS 择机执行后台刷新，刷新间隔和通知到达时间可能变化。";
+"Wallet" = "钱包";
+"Wallet preferences" = "钱包偏好";
+"Monitor a wallet" = "监控钱包";
+"Monitor wallet" = "开始监控";
+"Change wallet address" = "更换钱包地址";
+"The app uses your public address to check Main, Mini, and Nano automatically." = "应用使用公开地址自动查询 Main、Mini 和 Nano。";
+"Partial or cached totals" = "部分或缓存总额";

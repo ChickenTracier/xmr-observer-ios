@@ -4,7 +4,7 @@ enum Chain: String, CaseIterable, Codable, Identifiable, Sendable {
     case main, mini, nano, auto
     var id: Self { self }
     var label: String { rawValue.capitalized }
-    var concrete: [Self] { self == .auto ? [.main, .mini, .nano] : [self] }
+    static let observed: [Self] = [.main, .mini, .nano]
     var endpoint: URL {
         URL(string: self == .main ? "https://p2pool.observer" : "https://\(rawValue).p2pool.observer")!
     }
@@ -15,11 +15,8 @@ enum ProfileValidation {
         value.range(of: #"^[48][123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{94}$"#, options: .regularExpression) != nil
     }
 
-    static func endpoint(_ value: String) -> URL? {
-        guard let parts = URLComponents(string: value), parts.scheme == "https",
-              parts.host?.isEmpty == false, parts.user == nil, parts.password == nil,
-              parts.query == nil, parts.fragment == nil else { return nil }
-        return parts.url
+    static func abbreviated(_ value: String) -> String {
+        "\(value.prefix(8))…\(value.suffix(8))"
     }
 }
 
@@ -212,6 +209,33 @@ enum EventKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case raffleWon = "raffle_won", eligibility, bonusStarted = "bonus_started", bonusEnded = "bonus_ended"
     case daily, weekly, monthly
     var id: Self { self }
+    var isRaffle: Bool { [.raffleWon, .eligibility, .bonusStarted, .bonusEnded].contains(self) }
+}
+
+struct WalletOverview {
+    enum Coverage: Equatable { case unavailable, partial, current }
+
+    let feeds: [Chain: Feed]
+
+    func coverage(at now: Date = .now) -> Coverage {
+        let providers = Chain.observed.compactMap { feeds[$0]?.health }
+        guard providers.contains(where: { $0.lastSuccess != nil }) else { return .unavailable }
+        return providers.count == Chain.observed.count && providers.allSatisfy { !$0.failed && !$0.stale(at: now) }
+            ? .current : .partial
+    }
+
+    var payouts: [Payout] {
+        Chain.observed.compactMap { feeds[$0] }.flatMap { feed in
+            feed.payouts.values.filter { !feed.reorged.contains($0.id) }
+        }
+    }
+
+    func total(in period: DateInterval? = nil) -> Decimal? {
+        guard coverage() != .unavailable else { return nil }
+        return try? Money.payoutTotal(payouts.filter {
+            period?.contains(Date(timeIntervalSince1970: Double($0.timestamp))) ?? true
+        })
+    }
 }
 
 struct MonitorEvent: Codable, Identifiable, Sendable {

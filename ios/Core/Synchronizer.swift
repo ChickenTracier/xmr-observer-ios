@@ -6,7 +6,7 @@ struct SyncResult: Sendable {
 }
 
 struct ObserverSync: Sendable {
-    let client: ObserverClient
+    let client: any ObserverSource
 
     func update(_ original: Feed, base: URL, chain: Chain, wallet: String, now: Date) async throws -> SyncResult {
         var feed = original
@@ -45,13 +45,13 @@ struct ObserverSync: Sendable {
                 let pageDepth = min(maximum, max(0, anchor - historyFloor))
                 var past: [Share] = []
                 if pageDepth > 0 {
-                    past = try await client.window(base, wallet, top: anchor, depth: pageDepth)
+                    past = try await client.window(base, wallet, top: anchor, depth: pageDepth, includeUncles: false)
                     feed.earliestHeight = anchor - pageDepth
                 }
                 // A separate catch-up page closes gaps after an extended time offline.
                 if let old = original.pool?.sidechain.height, top - old > depth {
                     let gapDepth = min(top - old, maximum)
-                    past += try await client.window(base, wallet, top: top, depth: gapDepth)
+                    past += try await client.window(base, wallet, top: top, depth: gapDepth, includeUncles: false)
                 }
 
                 var incoming: [String: Share] = [:]

@@ -85,6 +85,43 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(report.payoutProbability)
     }
 
+    func testWalletTotalsRemainExplicitlyPartialAfterProviderFailure() {
+        let now = Date.now
+        var main = Feed()
+        main.health.lastSuccess = now
+        let payment = payout(0, 829_891_245)
+        main.payouts[payment.id] = payment
+        var nano = main
+        nano.health.failed = true
+        var mini = Feed()
+        mini.health.failed = true
+
+        let empty = WalletOverview(feeds: [.mini: mini])
+        XCTAssertEqual(empty.coverage(at: now), .unavailable)
+        XCTAssertNil(empty.total())
+
+        let partial = WalletOverview(feeds: [.main: main, .mini: mini, .nano: nano])
+        XCTAssertEqual(partial.coverage(at: now), .partial)
+        XCTAssertEqual(partial.total(), 829_891_245)
+
+        nano.health.failed = false
+        mini.health = main.health
+        let recovered = WalletOverview(feeds: [.main: main, .mini: mini, .nano: nano])
+        XCTAssertEqual(recovered.coverage(at: now), .current)
+        XCTAssertEqual(recovered.total(), 829_891_245)
+        XCTAssertEqual(recovered.coverage(at: now.addingTimeInterval(1801)), .partial)
+    }
+
+    #if !SWIFT_PACKAGE && DEBUG
+    func testFirstSyncDoesNotEmitHistoricalNotifications() async throws {
+        let sync = ObserverSync(client: UITestScenario())
+        let result = try await sync.update(Feed(), base: Chain.main.endpoint, chain: .main,
+                                           wallet: "4" + String(repeating: "A", count: 94), now: .now)
+        XCTAssertEqual(result.feed.payouts.count, 1)
+        XCTAssertTrue(result.events.isEmpty)
+    }
+    #endif
+
     func testStaleness() {
         let epoch = Date(timeIntervalSince1970: 100)
         let health = ProviderHealth(lastSuccess: epoch, lastAttempt: epoch, failed: false)

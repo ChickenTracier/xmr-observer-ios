@@ -5,15 +5,16 @@ import SwiftUI
 @MainActor
 struct DashboardRoot: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var phase
     @Query(sort: \MinerProfile.created) private var profiles: [MinerProfile]
     @Query private var stored: [StoredFeed]
-    @AppStorage("selectedMiner") private var selected = ""
+    @AppStorage(WalletSelection.key) private var selected = ""
     @State private var navigation = NavigationState.shared
-    @State private var refreshing = false
+    @State private var refreshing = Set<UUID>()
     @State private var failed = false
 
     private var profile: MinerProfile? {
-        profiles.first { $0.id.uuidString == selected } ?? profiles.first
+        WalletSelection.current(in: profiles, preferred: selected)
     }
 
     private var feeds: [Chain: Feed] {
@@ -25,20 +26,34 @@ struct DashboardRoot: View {
     }
 
     var body: some View {
+        Group {
+            if let profile { tabs(profile) }
+            else { NavigationStack { WalletSetup(currentWallet: nil) } }
+        }
+        .task(id: profile?.id) {
+            try? Monitoring.shared.updateWidget(context)
+            await refresh(force: false)
+        }
+        .onChange(of: phase) { _, phase in
+            if phase == .active { Task { await refresh(force: false) } }
+        }
+        .alert("Could not save monitoring data", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func tabs(_ profile: MinerProfile) -> some View {
         @Bindable var navigation = navigation
-        TabView(selection: $navigation.tab) {
+        return TabView(selection: $navigation.tab) {
             Tab("Overview", systemImage: "rectangle.grid.2x2", value: .overview) {
                 NavigationStack {
-                    Group {
-                        if let profile { Overview(profile: profile, feeds: feeds) }
-                        else { ContentUnavailableView("Add a miner", systemImage: "pickaxe", description: Text("Open Settings to add a public Monero address.")) }
-                    }
-                    .navigationTitle("Overview")
-                    .toolbar { toolbar }
+                    Overview(profile: profile, feeds: feeds)
+                        .navigationTitle("Overview")
+                        .toolbar { toolbar }
                 }
             }
             Tab("Activity", systemImage: "list.bullet.rectangle", value: .activity) {
-                ActivityView(profile: profile, feeds: feeds, route: navigation.route)
+                ActivityView(profile: profile, feeds: feeds, route: navigation.route?.profile == profile.id.uuidString ? navigation.route : nil)
                     .toolbar { toolbar }
             }
             Tab("Analytics", systemImage: "chart.xyaxis.line", value: .analytics) {
@@ -51,54 +66,37 @@ struct DashboardRoot: View {
             Tab("Raffle", systemImage: "ticket", value: .raffle) {
                 NavigationStack {
                     RaffleView(profile: profile)
+                        .id(profile.id)
                         .navigationTitle("Raffle")
                         .toolbar { toolbar }
                 }
             }
             Tab("Settings", systemImage: "gearshape", value: .settings) {
                 NavigationStack {
-                    SettingsView()
+                    SettingsView(profile: profile)
                         .navigationTitle("Settings")
                 }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .task(id: profiles.map(\.streamFingerprint)) { await refresh() }
-        .onChange(of: navigation.route?.profile) { _, id in
-            if let id, !id.isEmpty { selected = id }
-        }
-        .onChange(of: selected) { _, _ in try? Monitoring.shared.updateWidget(context) }
-        .alert("Could not save monitoring data", isPresented: $failed) {
-            Button("OK", role: .cancel) {}
-        }
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            if !profiles.isEmpty {
-                Picker("Miner", selection: $selected) {
-                    Text("Default miner").tag("")
-                    ForEach(profiles) { profile in Text(profile.name).tag(profile.id.uuidString) }
-                }
-                .pickerStyle(.menu)
-            }
-        }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                Task { await refresh() }
+                Task { await refresh(force: true) }
             } label: {
-                if refreshing { ProgressView() } else { Label("Refresh Observer", systemImage: "arrow.clockwise") }
+                if let id = profile?.id, refreshing.contains(id) { ProgressView() } else { Label("Refresh Observer", systemImage: "arrow.clockwise") }
             }
-            .disabled(refreshing || profiles.isEmpty)
+            .disabled(profile.map { refreshing.contains($0.id) } ?? true)
         }
     }
 
-    private func refresh() async {
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
-        do { try await Monitoring.shared.refresh(context) }
+    private func refresh(force: Bool) async {
+        guard let id = profile?.id, refreshing.insert(id).inserted else { return }
+        defer { refreshing.remove(id) }
+        do { try await Monitoring.shared.refresh(context, force: force) }
         catch is CancellationError {}
         catch { failed = true }
     }
@@ -140,18 +138,28 @@ struct Overview: View {
     @State private var end = Date.now
 
     var body: some View {
-        let ready = profile.chain.concrete.allSatisfy { feeds[$0]?.health.lastSuccess != nil }
-        let payouts = observedPayouts(Array(feeds.values))
+        let wallet = WalletOverview(feeds: feeds)
+        let payouts = wallet.payouts
         let period = PeriodPicker.interval(range, start, end)
-        let sum = try? Money.payoutTotal(payouts)
-        let revenue = try? Money.payoutTotal(payouts.filter { period.contains($0.date) })
+        let sum = wallet.total()
+        let revenue = wallet.total(in: period)
         let daily = revenue.flatMap { period.duration > 0 ? $0 / Decimal(period.duration / 86400) : nil }
         List {
+            Section("Wallet") {
+                Text(ProfileValidation.abbreviated(profile.wallet))
+                    .font(.system(.body, design: .monospaced))
+                    .accessibilityIdentifier("activeWallet")
+            }
             Section("Observed payouts") {
-                Metric("Total observed", value: ready ? xmr(sum) : nil)
+                if wallet.coverage() == .partial {
+                    Label("Partial or cached totals", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("partialTotals")
+                }
+                Metric("Total observed", value: xmr(sum))
                 PeriodPicker(range: $range, start: $start, end: $end)
-                Metric("Period revenue", value: ready ? xmr(revenue) : nil)
-                Metric("Average daily revenue", value: ready ? xmr(daily) : nil)
+                Metric("Period revenue", value: xmr(revenue))
+                Metric("Average daily revenue", value: xmr(daily))
                 if let last = payouts.map(\.date).max() {
                     LabeledContent("Last payout") { Text(last, style: .relative) }
                 }
@@ -164,7 +172,7 @@ struct Overview: View {
                     LabeledContent("Last share") { Text(Date(timeIntervalSince1970: Double(share.timestamp)), style: .relative) }
                 }
             }
-            ForEach(profile.chain.concrete) { chain in
+            ForEach(Chain.observed) { chain in
                 Section(chain.label) {
                     if let feed = feeds[chain] {
                         health(feed)

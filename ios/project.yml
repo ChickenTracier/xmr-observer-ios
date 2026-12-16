@@ -62,6 +62,15 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: XMRObserver
+  XMRUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: XMRObserver
 schemes:
   XMRObserver:
     build:
@@ -69,4 +78,4 @@ schemes:
         XMRObserver: all
         XMRWidgets: all
     test:
-      targets: [XMRTests]
+      targets: [XMRTests, XMRUITests]

@@ -53,7 +53,15 @@ struct XMRObserverApp: App {
     private static let taskID = (Bundle.main.bundleIdentifier ?? "app.xmrobserver.monitor") + ".refresh"
 
     init() {
-        container = try? ModelContainer(for: MinerProfile.self, StoredFeed.self, StoredEvent.self)
+        let schema = Schema([MinerProfile.self, StoredFeed.self, StoredEvent.self])
+        #if DEBUG
+        if let id = UITestScenario.id {
+            let location = FileManager.default.temporaryDirectory.appending(path: "\(id).store")
+            container = try? ModelContainer(for: schema, configurations: ModelConfiguration(url: location))
+            return
+        }
+        #endif
+        container = try? ModelContainer(for: schema)
     }
 
     var body: some Scene {

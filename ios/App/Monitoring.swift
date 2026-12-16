@@ -6,34 +6,60 @@ import UserNotifications
 @MainActor
 final class Monitoring {
     static let shared = Monitoring()
-    private var running = false
-    private let synchronizer = ObserverSync(client: .shared)
+    private var running = Set<UUID>()
+    private let synchronizer: ObserverSync
 
-    func refresh(_ context: ModelContext) async throws {
-        guard !running else { return }
-        running = true
-        defer { running = false }
-        let profiles = try context.fetch(FetchDescriptor<MinerProfile>())
-        let feeds = try context.fetch(FetchDescriptor<StoredFeed>())
-        var existing = Set(try context.fetch(FetchDescriptor<StoredEvent>()).map(\.id))
-        for profile in profiles {
-            let profileID = profile.id
-            let fingerprint = profile.streamFingerprint
-            let wallet = profile.wallet
-            let chains = profile.chain.concrete
-            let rules = profile.rules
-            for chain in chains {
+    private init() {
+        #if DEBUG
+        if UITestScenario.id != nil {
+            synchronizer = ObserverSync(client: UITestScenario())
+            return
+        }
+        #endif
+        synchronizer = ObserverSync(client: ObserverClient.shared)
+    }
+
+    func refresh(_ context: ModelContext, force: Bool = false) async throws {
+        guard let profile = try WalletSelection.current(context) else { return }
+        let profileID = profile.id
+        guard running.insert(profileID).inserted else { return }
+        defer { running.remove(profileID) }
+
+        let fingerprint = profile.streamFingerprint
+        let wallet = profile.wallet
+        let stored = try context.fetch(FetchDescriptor<StoredFeed>(predicate: #Predicate { $0.profile == profileID }))
+        let now = Date.now
+        var originals: [Chain: Feed] = [:]
+        for chain in Chain.observed {
+            let prior = stored.first { $0.chain == chain && $0.fingerprint == fingerprint }?.read() ?? Feed()
+            if force || prior.health.lastAttempt.map({ now.timeIntervalSince($0) >= 300 }) != false {
+                originals[chain] = prior
+            }
+        }
+
+        let sync = synchronizer
+        var existing = Set(try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == profileID })).map(\.id))
+        try await withThrowingTaskGroup(of: (Chain, SyncResult).self) { group in
+            for (chain, prior) in originals {
+                group.addTask {
+                    (chain, try await sync.update(prior, base: chain.endpoint, chain: chain, wallet: wallet, now: now))
+                }
+            }
+            for try await (chain, result) in group {
                 try Task.checkCancellation()
-                let prior = feeds.first { $0.profile == profileID && $0.chain == chain && $0.fingerprint == fingerprint }
-                let now = Date.now
-                let result = try await synchronizer.update(prior?.read() ?? Feed(), base: profile.base(chain), chain: chain, wallet: wallet, now: now)
-                guard !profile.isDeleted, profile.streamFingerprint == fingerprint else { break }
-                if let prior { try prior.write(result.feed) }
-                else { context.insert(try StoredFeed(profile: profileID, chain: chain, fingerprint: fingerprint, value: result.feed)) }
+                guard try WalletSelection.current(context)?.id == profileID else { group.cancelAll(); break }
+                if let entry = stored.first(where: { $0.chain == chain }) {
+                    entry.fingerprint = fingerprint
+                    try entry.write(result.feed)
+                } else {
+                    context.insert(try StoredFeed(profile: profileID, chain: chain, fingerprint: fingerprint, value: result.feed))
+                }
+                let rules = profile.rules
                 var events = result.events
-                if result.feed.health.lastSuccess == now, let first = result.feed.firstHistory {
+                if originals[chain]?.health.lastSuccess != nil,
+                   result.feed.health.lastSuccess == now, let first = result.feed.firstHistory {
                     let baseline = max(profile.created, first)
-                    let lastShare = result.feed.shares.values.max { $0.timestamp < $1.timestamp }?.timestamp
+                    let lastShare = result.feed.shares.values.map(\.timestamp).max()
                     let lastPayout = result.feed.payouts.values.filter { !result.feed.reorged.contains($0.id) }.map(\.timestamp).max()
                     for (kind, hours, timestamp) in [(EventKind.shareGap, rules.shareHours, lastShare), (.payoutGap, rules.payoutHours, lastPayout)] {
                         let last = max(baseline, Date(timeIntervalSince1970: Double(timestamp ?? 0)))
@@ -45,15 +71,15 @@ final class Monitoring {
                     events += reports(feed: result.feed, profile: profile, chain: chain, now: now)
                 }
                 for event in events {
-                    let record = StoredEvent(profile: profileID, event: event,
-                                             notify: rules.enabled.contains(event.kind))
+                    let record = StoredEvent(profile: profileID, event: event, notify: rules.enabled.contains(event.kind))
                     if existing.insert(record.id).inserted { context.insert(record) }
                 }
                 try context.save()
             }
         }
-        try await deliver(context)
         try updateWidget(context)
+        guard try WalletSelection.current(context)?.id == profileID else { return }
+        try await deliver(context, profile: profile)
     }
 
     private func reports(feed: Feed, profile: MinerProfile, chain: Chain, now: Date) -> [MonitorEvent] {
@@ -76,14 +102,15 @@ final class Monitoring {
         }
     }
 
-    private func deliver(_ context: ModelContext) async throws {
+    private func deliver(_ context: ModelContext, profile: MinerProfile) async throws {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         guard status == .authorized || status == .provisional || status == .ephemeral else { return }
-        let profiles = try context.fetch(FetchDescriptor<MinerProfile>())
-        let queued = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.notificationState == "queued" }))
+        let id = profile.id
+        let queued = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id && $0.notificationState == "queued" }))
         for event in queued {
-            guard let profile = profiles.first(where: { $0.id == event.profile }), let kind = event.kind,
+            guard try WalletSelection.current(context)?.id == id else { return }
+            guard let kind = event.kind,
                   profile.rules.enabled.contains(kind), Date.now.timeIntervalSince(event.date) < 86400 else {
                 event.notificationState = "suppressed"
                 continue
@@ -107,25 +134,28 @@ final class Monitoring {
     }
 
     func updateWidget(_ context: ModelContext) throws {
-        let list = try context.fetch(FetchDescriptor<MinerProfile>(sortBy: [SortDescriptor(\.created)]))
-        let chosen = UserDefaults.standard.string(forKey: "selectedMiner")
-        guard let profile = list.first(where: { $0.id.uuidString == chosen }) ?? list.first else {
+        guard let profile = try WalletSelection.current(context) else {
             WidgetSnapshot.save(nil)
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
-        let states = try context.fetch(FetchDescriptor<StoredFeed>()).filter {
-            $0.profile == profile.id && $0.fingerprint == profile.streamFingerprint
-        }.compactMap { $0.read() }
-        let payouts = observedPayouts(states)
-        let day = payouts.filter { $0.timestamp >= Int64(Date.now.timeIntervalSince1970 - 86400) }
-        let complete = states.count == profile.chain.concrete.count && states.allSatisfy { !$0.health.stale() && !$0.health.failed }
-        let total = complete ? try? Money.payoutTotal(day) : nil
+        let id = profile.id
+        let rows = try context.fetch(FetchDescriptor<StoredFeed>(predicate: #Predicate { $0.profile == id }))
+        let feeds = rows.reduce(into: [Chain: Feed]()) { values, row in
+            if row.fingerprint == profile.streamFingerprint, let chain = row.chain, let value = row.read() {
+                values[chain] = value
+            }
+        }
+        let wallet = WalletOverview(feeds: feeds)
+        let period = DateInterval(start: Date.now.addingTimeInterval(-86400), end: .now)
+        let complete = wallet.coverage() == .current
+        let total = complete ? wallet.total(in: period) : nil
+        let states = Array(feeds.values)
         let fraction = states.compactMap(\.rewardShare).max()
         WidgetSnapshot.save(.init(
             miner: profile.name, revenue: total.map { Money.xmr($0).description },
             active: complete ? states.reduce(0) { $0 + $1.active.count } : nil,
-            latestPayout: payouts.map { Date(timeIntervalSince1970: Double($0.timestamp)) }.max(),
+            latestPayout: wallet.payouts.map { Date(timeIntervalSince1970: Double($0.timestamp)) }.max(),
             shareFraction: complete ? fraction.map { NSDecimalNumber(decimal: $0).doubleValue } : nil,
             updated: states.compactMap { $0.health.lastSuccess }.min()))
         WidgetCenter.shared.reloadAllTimelines()

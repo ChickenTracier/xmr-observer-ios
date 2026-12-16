@@ -14,7 +14,17 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-actor ObserverClient {
+protocol ObserverSource: Sendable {
+    func pool(_ base: URL) async throws -> Pool
+    func indexed(_ base: URL, _ wallet: String) async throws -> Bool
+    func found(_ base: URL) async throws -> [FoundBlock]
+    func shares(_ base: URL, _ wallet: String, orphan: Bool) async throws -> [Share]
+    func window(_ base: URL, _ wallet: String, top: Int64, depth: Int64, includeUncles: Bool) async throws -> [Share]
+    func payouts(_ base: URL, _ wallet: String, since: Int64) async throws -> [Payout]
+    func mainAt(_ base: URL, height: Int64) async throws -> MainBlock
+}
+
+actor ObserverClient: ObserverSource {
     static let shared = ObserverClient()
     private let session: URLSession
     private var next: [String: Date] = [:]

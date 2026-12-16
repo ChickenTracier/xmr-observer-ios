@@ -66,7 +66,7 @@ struct ActivityView: View {
         Section("Filter") {
             Picker("Sidechain", selection: $chain) {
                 Text("All sidechains").tag(Chain.auto)
-                ForEach(Chain.auto.concrete) { Text($0.label).tag($0) }
+                ForEach(Chain.observed) { Text($0.label).tag($0) }
             }
             Picker("Event type", selection: $kind) {
                 Text("All events").tag("")
@@ -158,7 +158,7 @@ struct ActivityView: View {
 
     private func paymentLink(_ item: PaymentRow) -> some View {
         NavigationLink {
-            PayoutDetail(payout: item.payout, feed: feeds[item.chain], base: profile?.base(item.chain) ?? item.chain.endpoint,
+            PayoutDetail(payout: item.payout, feed: feeds[item.chain], base: item.chain.endpoint,
                          wallet: profile?.wallet ?? "")
         } label: {
             VStack(alignment: .leading) {

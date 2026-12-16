@@ -18,7 +18,9 @@ jobs:
         run: xcodegen generate
       - name: Build for iPhone and iPad
         working-directory: ios
-        run: xcodebuild -scheme XMRObserver -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        run: |
+          xcodebuild -scheme XMRObserver -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/xmr-build" CODE_SIGNING_ALLOWED=NO build
       - name: Run simulator tests
         working-directory: ios
         run: |
@@ -37,4 +39,28 @@ jobs:
           else:
               sys.exit(f"No available iPhone simulator for the iOS {sdk} SDK")
           ' "$SDK_VERSION")
-          xcodebuild -scheme XMRObserver -destination "platform=iOS Simulator,id=$DEVICE_ID" CODE_SIGNING_ALLOWED=NO test
+          xcodebuild -scheme XMRObserver -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -derivedDataPath "$RUNNER_TEMP/xmr-build" -resultBundlePath "$RUNNER_TEMP/XMRObserver.xcresult" \
+            CODE_SIGNING_ALLOWED=NO test
+      - name: Package simulator app
+        run: |
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/xmr-build/Build/Products/Debug-iphonesimulator/XMRObserver.app" \
+            "$RUNNER_TEMP/XMRObserver-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XMRObserver-Simulator
+          path: ${{ runner.temp }}/XMRObserver-Simulator.zip
+          if-no-files-found: error
+      - name: Package XCTest result
+        if: always()
+        run: |
+          if test -d "$RUNNER_TEMP/XMRObserver.xcresult"; then
+            ditto -c -k --keepParent "$RUNNER_TEMP/XMRObserver.xcresult" "$RUNNER_TEMP/XMRObserver-XCTest.zip"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XMRObserver-XCTest
+          path: ${{ runner.temp }}/XMRObserver-XCTest.zip
+          if-no-files-found: ignore

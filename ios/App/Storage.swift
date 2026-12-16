@@ -41,21 +41,27 @@ final class MinerProfile {
         chainCode = chain.rawValue
     }
 
-    var chain: Chain {
-        get { Chain(rawValue: chainCode) ?? .auto }
-        set { chainCode = newValue.rawValue }
-    }
-
     var rules: Rules {
         get { rulesData.flatMap { try? JSONDecoder().decode(Rules.self, from: $0) } ?? Rules() }
         set { rulesData = try? JSONEncoder().encode(newValue) }
     }
 
-    func base(_ chain: Chain) -> URL {
-        endpoint.flatMap(ProfileValidation.endpoint) ?? chain.endpoint
+    // Keep compatible public-endpoint snapshots from earlier versions.
+    var streamFingerprint: String { "\(wallet):\(chainCode):" }
+}
+
+@MainActor
+enum WalletSelection {
+    static let key = "selectedMiner"
+
+    static func current(in profiles: [MinerProfile], preferred: String) -> MinerProfile? {
+        profiles.first { $0.id.uuidString == preferred } ?? profiles.first
     }
 
-    var streamFingerprint: String { "\(wallet):\(chainCode):\(endpoint ?? "")" }
+    static func current(_ context: ModelContext) throws -> MinerProfile? {
+        let profiles = try context.fetch(FetchDescriptor<MinerProfile>(sortBy: [SortDescriptor(\.created)]))
+        return current(in: profiles, preferred: UserDefaults.standard.string(forKey: key) ?? "")
+    }
 }
 
 @Model

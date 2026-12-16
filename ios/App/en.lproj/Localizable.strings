@@ -7,8 +7,6 @@
 "Active shares" = "Active shares";
 "Active uncle" = "Active uncle";
 "Activity" = "Activity";
-"Add a miner" = "Add a miner";
-"Add miner" = "Add miner";
 "Address has no miner record on this sidechain." = "Address has no miner record on this sidechain.";
 "All events" = "All events";
 "All sidechains" = "All sidechains";
@@ -32,14 +30,10 @@
 "Coverage during sampled time" = "Coverage during sampled time";
 "Current pool effort" = "Current pool effort";
 "Custom" = "Custom";
-"Custom HTTPS Observer URL" = "Custom HTTPS Observer URL";
 "Daily report" = "Daily report";
-"Default miner" = "Default miner";
 "Discoveries" = "Discoveries";
-"Display name" = "Display name";
 "Donation hashrate (provider value)" = "Donation hashrate (provider value)";
 "Donation workers" = "Donation workers";
-"Edit miner" = "Edit miner";
 "Effective PPLNS weight" = "Effective PPLNS weight";
 "Effective height" = "Effective height";
 "Effective height reflects uncle inclusion." = "Effective height reflects uncle inclusion.";
@@ -84,8 +78,6 @@
 "Median interarrival" = "Median interarrival";
 "Median share effort" = "Median share effort";
 "Miner" = "Miner";
-"Miner identity" = "Miner identity";
-"Miner profiles" = "Miner profiles";
 "Miner registration" = "Miner registration";
 "Minutes between shares" = "Minutes between shares";
 "Modeled payout probability over sampled time" = "Modeled payout probability over sampled time";
@@ -116,7 +108,6 @@
 "Observer tip confirmations" = "Observer tip confirmations";
 "Observer unavailable" = "Observer unavailable";
 "Open Observer payout proof" = "Open Observer payout proof";
-"Open Settings to add a public Monero address." = "Open Settings to add a public Monero address.";
 "Optional estimates" = "Optional estimates";
 "Orphan rate" = "Orphan rate";
 "Orphan rate · %lld%%" = "Orphan rate · %lld%%";
@@ -152,8 +143,6 @@
 "Raffle eligibility changed" = "Raffle eligibility changed";
 "Raffle won" = "Raffle won";
 "Refresh Observer" = "Refresh Observer";
-"Remove" = "Remove";
-"Remove miner and cached history?" = "Remove miner and cached history?";
 "Reorganized" = "Reorganized";
 "Report notes" = "Report notes";
 "Request notification permission" = "Request notification permission";
@@ -198,3 +187,10 @@
 "Weekly report" = "Weekly report";
 "XMRig donation (%)" = "XMRig donation (%)";
 "iOS schedules standalone refresh opportunistically. Refresh intervals and real-time notification delivery vary." = "iOS schedules standalone refresh opportunistically. Refresh intervals and real-time notification delivery vary.";
+"Wallet" = "Wallet";
+"Wallet preferences" = "Wallet preferences";
+"Monitor a wallet" = "Monitor a wallet";
+"Monitor wallet" = "Monitor wallet";
+"Change wallet address" = "Change wallet address";
+"The app uses your public address to check Main, Mini, and Nano automatically." = "The app uses your public address to check Main, Mini, and Nano automatically.";
+"Partial or cached totals" = "Partial or cached totals";

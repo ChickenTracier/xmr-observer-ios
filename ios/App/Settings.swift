@@ -1,37 +1,21 @@
 import SwiftData
 import SwiftUI
-import UIKit
 import UserNotifications
 
 struct SettingsView: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \MinerProfile.created) private var profiles: [MinerProfile]
-    @State private var editor = false
-    @State private var editing: MinerProfile?
-    @State private var removing: MinerProfile?
-    @State private var storageFailed = false
+    let profile: MinerProfile
+    @State private var changingAddress = false
+    @State private var editing = false
 
     var body: some View {
         List {
-            Section("Miner profiles") {
-                ForEach(profiles) { miner in
-                    Button {
-                        editing = miner
-                        editor = true
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(miner.name)
-                            Text(miner.chain.label).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .swipeActions {
-                        Button("Remove", role: .destructive) { removing = miner }
-                    }
-                }
-                Button("Add miner", systemImage: "plus") {
-                    editing = nil
-                    editor = true
-                }
+            Section("Wallet") {
+                Text(profile.wallet)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                Button("Change wallet address") { changingAddress = true }
+                    .accessibilityIdentifier("changeWallet")
+                Button("Wallet preferences") { editing = true }
             }
             Section("Notifications") {
                 Button("Request notification permission") {
@@ -43,43 +27,94 @@ struct SettingsView: View {
                     .font(.footnote)
             }
         }
-        .sheet(isPresented: $editor) {
-            NavigationStack { ProfileEditor(profile: editing) }
+        .sheet(isPresented: $changingAddress) {
+            NavigationStack { WalletSetup(currentWallet: profile.wallet) }
         }
-        .alert("Remove miner and cached history?", isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }
-        ), presenting: removing) { miner in
-            Button("Remove", role: .destructive) { remove(miner) }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $editing) {
+            NavigationStack { ProfileEditor(profile: profile) }
         }
-        .alert("Could not save monitoring data", isPresented: $storageFailed) { Button("OK", role: .cancel) {} }
+    }
+}
+
+struct WalletSetup: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(WalletSelection.key) private var selected = ""
+    @Query(sort: \MinerProfile.created) private var profiles: [MinerProfile]
+    let currentWallet: String?
+    @State private var input = ""
+    @State private var failed = false
+
+    private var wallet: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var valid: Bool { wallet != currentWallet && ProfileValidation.wallet(wallet) }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Public Monero address", text: $input)
+                    .font(.system(.body, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit { if valid { save() } }
+                    .accessibilityIdentifier("walletAddress")
+                if !wallet.isEmpty && !ProfileValidation.wallet(wallet) {
+                    Text("Enter a 95-character public mainnet address.").foregroundStyle(.orange)
+                }
+            } footer: {
+                Text("The app uses your public address to check Main, Mini, and Nano automatically.")
+            }
+            Section {
+                Button("Monitor wallet", systemImage: "arrow.right.circle.fill", action: save)
+                    .disabled(!valid)
+                    .accessibilityIdentifier("monitorWallet")
+            }
+        }
+        .navigationTitle(currentWallet == nil ? Text("Monitor a wallet") : Text("Change wallet address"))
+        .toolbar {
+            if currentWallet != nil {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+        .alert("Could not save monitoring data", isPresented: $failed) { Button("OK", role: .cancel) {} }
     }
 
-    private func remove(_ miner: MinerProfile) {
+    private func save() {
+        guard valid else { return }
         do {
-            let id = miner.id
-            for item in try context.fetch(FetchDescriptor<StoredFeed>(predicate: #Predicate { $0.profile == id })) {
-                context.delete(item)
+            let previous = WalletSelection.current(in: profiles, preferred: selected)
+            let next: MinerProfile
+            if let cached = profiles.first(where: { $0.wallet == wallet }) {
+                next = cached
+            } else {
+                next = MinerProfile(name: ProfileValidation.abbreviated(wallet), wallet: wallet, chain: .auto)
+                context.insert(next)
             }
-            let events = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: events.map(\.id))
-            for item in events { context.delete(item) }
-            context.delete(miner)
+            let pending: [String]
+            if let id = previous?.id {
+                let old = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
+                pending = old.map(\.id)
+                for event in old where event.notificationState == "queued" { event.notificationState = "suppressed" }
+            } else {
+                pending = []
+            }
             try context.save()
-            try Monitoring.shared.updateWidget(context)
-        } catch { context.rollback(); storageFailed = true }
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: pending)
+            selected = next.id.uuidString
+            NavigationState.shared.route = nil
+            NavigationState.shared.tab = .overview
+            if currentWallet != nil { dismiss() }
+        } catch {
+            context.rollback()
+            failed = true
+        }
     }
 }
 
 struct ProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
-    @Query private var profiles: [MinerProfile]
-    let profile: MinerProfile?
-    @State private var name = ""
-    @State private var wallet = ""
-    @State private var chain: Chain = .auto
-    @State private var endpoint = ""
+    let profile: MinerProfile
     @State private var hashrate = ""
     @State private var donation = ""
     @State private var wattage = ""
@@ -92,20 +127,6 @@ struct ProfileEditor: View {
 
     var body: some View {
         Form {
-            Section("Miner identity") {
-                TextField("Display name", text: $name)
-                TextField("Public Monero address", text: $wallet)
-                    .font(.system(.body, design: .monospaced))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Picker("Sidechain", selection: $chain) {
-                    ForEach(Chain.allCases) { Text($0.label).tag($0) }
-                }
-                TextField("Custom HTTPS Observer URL", text: $endpoint)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                if !wallet.isEmpty && !ProfileValidation.wallet(trim(wallet)) {
-                    Text("Enter a 95-character public mainnet address.").foregroundStyle(.orange)
-                }
-            }
             Section("Optional estimates") {
                 numberField("Average hashrate (H/s)", $hashrate)
                 numberField("XMRig donation (%)", $donation)
@@ -135,7 +156,7 @@ struct ProfileEditor: View {
                 }
             }
         }
-        .navigationTitle(profile == nil ? Text("Add miner") : Text("Edit miner"))
+        .navigationTitle("Wallet preferences")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!valid) }
@@ -149,8 +170,6 @@ struct ProfileEditor: View {
     }
 
     private var valid: Bool {
-        !trim(name).isEmpty && ProfileValidation.wallet(trim(wallet)) &&
-        (trim(endpoint).isEmpty || (chain != .auto && ProfileValidation.endpoint(trim(endpoint)) != nil)) &&
         [hashrate, donation, wattage, cost, conversion].allSatisfy { trim($0).isEmpty || decimal($0) != nil } &&
         (decimal(donation) ?? 0) <= 100
     }
@@ -167,12 +186,8 @@ struct ProfileEditor: View {
     private func double(_ s: String) -> Double? { decimal(s).map { NSDecimalNumber(decimal: $0).doubleValue } }
 
     private func initialize() {
-        guard !initialized, let profile else { return }
+        guard !initialized else { return }
         initialized = true
-        name = profile.name
-        wallet = profile.wallet
-        chain = profile.chain
-        endpoint = profile.endpoint ?? ""
         hashrate = profile.hashrate.map { $0.formatted(.number.grouping(.never)) } ?? ""
         donation = profile.donation.map { $0.formatted(.number.grouping(.never)) } ?? ""
         wattage = profile.watts.map { $0.formatted(.number.grouping(.never)) } ?? ""
@@ -183,28 +198,14 @@ struct ProfileEditor: View {
     }
 
     private func save() {
-        let miner = profile ?? MinerProfile(name: trim(name), wallet: trim(wallet), chain: chain)
-        let oldFingerprint = miner.streamFingerprint
-        miner.name = trim(name)
-        miner.wallet = trim(wallet)
-        miner.chain = chain
-        miner.hashrate = double(hashrate)
-        miner.donation = double(donation)
-        miner.watts = double(wattage)
-        miner.costText = decimal(cost)?.description
-        miner.xmrPriceText = decimal(conversion)?.description
-        miner.registration = trim(registration).isEmpty ? nil : trim(registration)
-        miner.endpoint = trim(endpoint).isEmpty ? nil : trim(endpoint)
-        miner.rules = rules
-        if profile == nil { context.insert(miner) }
+        profile.hashrate = double(hashrate)
+        profile.donation = double(donation)
+        profile.watts = double(wattage)
+        profile.costText = decimal(cost)?.description
+        profile.xmrPriceText = decimal(conversion)?.description
+        profile.registration = trim(registration).isEmpty ? nil : trim(registration)
+        profile.rules = rules
         do {
-            if oldFingerprint != miner.streamFingerprint {
-                let id = miner.id
-                for item in try context.fetch(FetchDescriptor<StoredFeed>(predicate: #Predicate { $0.profile == id })) { context.delete(item) }
-                let events = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
-                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: events.map(\.id))
-                for item in events { context.delete(item) }
-            }
             try context.save()
             dismiss()
         } catch { context.rollback(); failed = true }
@@ -260,6 +261,9 @@ struct RaffleView: View {
     }
 
     private func refresh() async {
+        #if DEBUG
+        if UITestScenario.id != nil { return }
+        #endif
         guard !running else { return }
         running = true
         defer { running = false }
