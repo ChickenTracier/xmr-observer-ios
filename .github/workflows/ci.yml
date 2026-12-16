@@ -4,12 +4,13 @@ permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.4'
+      - name: Verify Xcode version
+        run: |
+          xcodebuild -version
+          xcodebuild -version | grep -Eq '^Xcode 27([.]|$)'
       - run: brew install xcodegen
       - run: swift test --package-path ios
       - name: Generate Xcode project
@@ -21,5 +22,19 @@ jobs:
       - name: Run simulator tests
         working-directory: ios
         run: |
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for r,ds in devices.items() if "iOS-18" in r for d in ds if d["name"].startswith("iPhone")))')
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json
+          import sys
+
+          sdk = sys.argv[1]
+          runtime = "com.apple.CoreSimulator.SimRuntime.iOS-" + sdk.replace(".", "-")
+          devices = json.load(sys.stdin)["devices"].get(runtime, [])
+          for device in devices:
+              if device["name"].startswith("iPhone") and device.get("isAvailable", True):
+                  print(device["udid"])
+                  break
+          else:
+              sys.exit(f"No available iPhone simulator for the iOS {sdk} SDK")
+          ' "$SDK_VERSION")
           xcodebuild -scheme XMRObserver -destination "platform=iOS Simulator,id=$DEVICE_ID" CODE_SIGNING_ALLOWED=NO test
