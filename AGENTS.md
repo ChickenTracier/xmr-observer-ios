@@ -1,0 +1,1 @@
+Keep upstream contracts and evidence in docs/upstream.md. Keep money in atomic units or Decimal, and treat unavailable observations as missing. Use only synthetic or anonymized test data. Keep wallet private keys out of the repository and client. Run the Swift core tests and XcodeGen CI.

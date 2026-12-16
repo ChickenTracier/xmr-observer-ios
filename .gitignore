@@ -1,0 +1,8 @@
+.tools/
+.env
+*.p8
+*.sqlite*
+*.xcodeproj/
+.build/
+DerivedData/
+.DS_Store
