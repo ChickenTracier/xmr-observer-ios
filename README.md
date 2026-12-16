@@ -39,4 +39,4 @@ Linux 或 macOS 可运行 `scripts/test.sh` 检查 Swift 6 核心。GitHub Actio
 - 抽奖页展示已核实的公共轮次字段、已核实的未注册响应和可读取的历史原文。服务器端资格、钱包中奖归属、失败抽签和奖励算力持续时间缺少已验证的成功响应契约，对应告警尚不可用。
 - 付款金额是观察到的公开链上输出。成熟度按 Observer 链尖和共识解锁高度估算。应用无法读取钱包余额。
 - 份额和付款的历史完整度受 Observer 索引范围、分页回填、重组查询范围及本地快照覆盖限制。统计报告将近似值、样本不足和缺失单独标注。详情见 [分析模型](docs/analysis.md)。
-- Linux 可验证 Swift 核心，完整的 App 和 Widget 构建需要 Xcode。
+- App 和 Widget 已通过 Xcode 27.1 模拟器构建，iPhone 模拟器 XCTest 全部通过。
