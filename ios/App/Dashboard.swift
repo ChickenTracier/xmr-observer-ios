@@ -38,11 +38,8 @@ struct DashboardRoot: View {
                 }
             }
             Tab("Activity", systemImage: "list.bullet.rectangle", value: .activity) {
-                NavigationStack {
-                    ActivityView(profile: profile, feeds: feeds, route: navigation.route)
-                        .navigationTitle("Activity")
-                        .toolbar { toolbar }
-                }
+                ActivityView(profile: profile, feeds: feeds, route: navigation.route)
+                    .toolbar { toolbar }
             }
             Tab("Analytics", systemImage: "chart.xyaxis.line", value: .analytics) {
                 NavigationStack {

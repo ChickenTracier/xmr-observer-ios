@@ -7,7 +7,7 @@ enum ProviderError: Error {
     case status(Int), invalidPayload, oversized, staleTip, conflictingPayout, redirect
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -162,7 +162,9 @@ struct RaffleHistory: Codable, Sendable {
 
 extension ObserverClient {
     func raffleStats() async throws -> RaffleStats {
-        try await decode(RaffleStats.self, URL(string: "https://xmrvsbeast.com/p2pool/stats")!)
+        let stats = try await decode(RaffleStats.self, URL(string: "https://xmrvsbeast.com/p2pool/stats")!)
+        guard stats.roundType != nil || stats.winner != nil else { throw ProviderError.invalidPayload }
+        return stats
     }
 
     func raffleHistory(_ wallet: String, log: Bool) async throws -> RaffleHistory {

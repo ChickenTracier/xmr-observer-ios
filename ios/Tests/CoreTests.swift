@@ -49,6 +49,42 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(share(0, parent: nil).weight(penalty: 10), 0)
     }
 
+    func testNanoScenarioStatisticsAndSnapshotWeight() throws {
+        let end = Date(timeIntervalSince1970: 250_000)
+        let period = DateInterval(start: end.addingTimeInterval(-216_000), end: end)
+        var feed = Feed()
+        feed.indexed = true
+        feed.pool = Pool(
+            sidechain: .init(height: 2_160, timestamp: 250_000, difficulty: 147_000_000, blockTime: 30,
+                             maxWindowSize: 2160, unclePenalty: 10,
+                             window: .init(blocks: 2160, weight: 300_000_000_000), effort: nil),
+            mainchain: .init(height: 3_000_000, difficulty: 700_000_000_000,
+                             nextDifficulty: nil, reward: 600_000_000_000, baseReward: 600_000_000_000,
+                             consensus: .init(minerRewardUnlockTime: 60)))
+        let activeWeights: [Int64] = [147_586_667, 147_586_667, 147_586_666]
+        for i in 0..<11 {
+            let id = "share-\(i)"
+            let share = Share(mainId: id, templateId: "template-\(i)", sideHeight: Int64(100 + i),
+                              effectiveHeight: Int64(100 + i), timestamp: Int64(60_000 + i * 16_000),
+                              difficulty: i < 3 ? activeWeights[i] : 147_000_000,
+                              inclusion: i == 10 ? 0 : 1, uncleOf: i == 9 ? "parent" : nil,
+                              softwareId: nil, softwareVersion: nil)
+            feed.shares[id] = share
+            if i < 3 { feed.active.insert(id) }
+        }
+        XCTAssertEqual(feed.active.count, 3)
+        XCTAssertEqual(feed.effectiveActiveWeight, 442_760_000)
+        let report = try XCTUnwrap(Statistics.compute(feed, period: period,
+            inputs: .init(configuredHashrate: 7750, donationPercent: 0, nextSeconds: 3600)))
+        XCTAssertEqual(report.discoveries, 11)
+        XCTAssertEqual(report.hashrate, 7486.111111, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(report.expected), 11.387755, accuracy: 0.001)
+        XCTAssertEqual(report.orphanRate, 1.0 / 11)
+        XCTAssertEqual(report.uncleRate, 1.0 / 11)
+        XCTAssertTrue(report.approximated)
+        XCTAssertNil(report.payoutProbability)
+    }
+
     func testStaleness() {
         let epoch = Date(timeIntervalSince1970: 100)
         let health = ProviderHealth(lastSuccess: epoch, lastAttempt: epoch, failed: false)

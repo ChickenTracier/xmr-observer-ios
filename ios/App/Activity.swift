@@ -17,6 +17,7 @@ struct ActivityView: View {
     let profile: MinerProfile?
     let feeds: [Chain: Feed]
     let route: Route?
+    @Environment(\.horizontalSizeClass) private var horizontalSize
     @Query(sort: \StoredEvent.date, order: .reverse) private var events: [StoredEvent]
     @State private var chain: Chain = .auto
     @State private var kind = ""
@@ -49,25 +50,47 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        List {
-            Section("Filter") {
-                Picker("Sidechain", selection: $chain) {
-                    Text("All sidechains").tag(Chain.auto)
-                    ForEach(Chain.auto.concrete) { Text($0.label).tag($0) }
-                }
-                Picker("Event type", selection: $kind) {
-                    Text("All events").tag("")
-                    ForEach(EventKind.allCases.filter { !$0.isRaffle }) { Text($0.title).tag($0.rawValue) }
-                }
-                PeriodPicker(range: $range, start: $start, end: $end)
+        if horizontalSize == .regular {
+            NavigationSplitView {
+                List { filters }
+                    .navigationTitle("Filter")
+            } detail: {
+                NavigationStack { activity }
             }
+        } else {
+            NavigationStack { activity }
+        }
+    }
+
+    private var filters: some View {
+        Section("Filter") {
+            Picker("Sidechain", selection: $chain) {
+                Text("All sidechains").tag(Chain.auto)
+                ForEach(Chain.auto.concrete) { Text($0.label).tag($0) }
+            }
+            Picker("Event type", selection: $kind) {
+                Text("All events").tag("")
+                ForEach(EventKind.allCases.filter { !$0.isRaffle }) { Text($0.title).tag($0.rawValue) }
+            }
+            PeriodPicker(range: $range, start: $start, end: $end)
+        }
+    }
+
+
+    private var activity: some View {
+        List {
+            if horizontalSize != .regular { filters }
             if let route, !route.subject.isEmpty, ![EventKind.daily.rawValue, EventKind.weekly.rawValue, EventKind.monthly.rawValue].contains(route.kind) {
                 let payment = payments.first { $0.payout.id == route.subject }
                 let share = shares.first { $0.share.id == route.subject }
                 Section("Notification detail") {
                     if let payment { paymentLink(payment) }
                     else if let share { shareLink(share) }
-                    else {
+                    else if let block = feeds.values.flatMap(\.blocks).first(where: { $0.id == route.subject }) {
+                        Metric("Monero height", value: block.mainBlock.height.formatted())
+                        Metric("P2Pool height", value: block.sideHeight.formatted())
+                        Metric("Observed amount", value: xmr(block.mainBlock.reward.map { Decimal($0) }))
+                    } else {
                         Text(EventKind(rawValue: route.kind)?.title ?? "XMR Observer")
                         Text(route.subject).font(.caption).textSelection(.enabled)
                     }
@@ -116,6 +139,7 @@ struct ActivityView: View {
                 }
             }
         }
+        .navigationTitle("Activity")
         .toolbar {
             ToolbarItem(placement: .bottomBar) {
                 Menu("Export payouts", systemImage: "square.and.arrow.up") {
@@ -164,6 +188,7 @@ struct ActivityView: View {
                 Metric("Sidechain height", value: share.sideHeight.formatted())
                 Metric("Effective height", value: share.effectiveHeight.formatted())
                 Metric("Observed status", value: share.kind.label)
+                LabeledContent("Timestamp") { Text(Date(timeIntervalSince1970: Double(share.timestamp)), format: .dateTime) }
                 Metric("Share difficulty", value: share.difficulty.formatted())
                 Metric("Estimated effort", value: estimatedEffort?.formatted(.percent.precision(.fractionLength(1))))
                 Metric("Effective weight", value: share.weight(penalty: feed?.pool?.sidechain.unclePenalty)?.formatted())
