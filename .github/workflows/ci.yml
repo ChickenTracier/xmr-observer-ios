@@ -4,11 +4,12 @@ permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Verify Xcode version
         run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app
           xcodebuild -version
           xcodebuild -version | grep -Eq '^Xcode 26([.]|$)'
       - run: brew install xcodegen
@@ -20,7 +21,8 @@ jobs:
         working-directory: ios
         run: |
           xcodebuild -scheme XMRObserver -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/xmr-build" CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath "$RUNNER_TEMP/xmr-distribution" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO build
       - name: Run simulator tests
         working-directory: ios
         run: |
@@ -44,8 +46,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test
       - name: Package simulator app
         run: |
+          lipo -verify_arch arm64 x86_64 "$RUNNER_TEMP/xmr-distribution/Build/Products/Debug-iphonesimulator/XMRObserver.app/XMRObserver"
           ditto -c -k --keepParent \
-            "$RUNNER_TEMP/xmr-build/Build/Products/Debug-iphonesimulator/XMRObserver.app" \
+            "$RUNNER_TEMP/xmr-distribution/Build/Products/Debug-iphonesimulator/XMRObserver.app" \
             "$RUNNER_TEMP/XMRObserver-Simulator.zip"
       - uses: actions/upload-artifact@v4
         with:
