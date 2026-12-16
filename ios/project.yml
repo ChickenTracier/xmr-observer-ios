@@ -1,0 +1,72 @@
+name: XMRObserver
+options:
+  bundleIdPrefix: app.xmrobserver
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    APP_GROUP: group.app.xmrobserver.shared
+targets:
+  XMRObserver:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - Shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: XMR Observer
+        XMRAppGroup: "$(APP_GROUP)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        "UISupportedInterfaceOrientations~ipad": [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).refresh"]
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [xmrobserver]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.xmrobserver.monitor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+    dependencies:
+      - target: XMRWidgets
+        embed: true
+  XMRWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: XMR Observer
+        XMRAppGroup: "$(APP_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.xmrobserver.monitor.widgets
+        CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+  XMRTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: XMRObserver
+schemes:
+  XMRObserver:
+    build:
+      targets:
+        XMRObserver: all
+        XMRWidgets: all
+    test:
+      targets: [XMRTests]
