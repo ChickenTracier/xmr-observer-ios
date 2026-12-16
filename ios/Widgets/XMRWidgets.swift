@@ -39,7 +39,8 @@ private enum MetricKind: String, CaseIterable {
     }
 }
 
-private struct MetricWidget: Widget {
+@MainActor
+private struct MetricConfiguration {
     let metric: MetricKind
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "xmr." + metric.rawValue, provider: Provider()) { entry in
@@ -78,12 +79,28 @@ private struct MetricWidget: Widget {
     }
 }
 
+private struct RevenueWidget: Widget {
+    var body: some WidgetConfiguration { MetricConfiguration(metric: .revenue).body }
+}
+
+private struct ActiveSharesWidget: Widget {
+    var body: some WidgetConfiguration { MetricConfiguration(metric: .active).body }
+}
+
+private struct LastPayoutWidget: Widget {
+    var body: some WidgetConfiguration { MetricConfiguration(metric: .payout).body }
+}
+
+private struct PPLNSWidget: Widget {
+    var body: some WidgetConfiguration { MetricConfiguration(metric: .pplns).body }
+}
+
 @main
 struct XMRWidgets: WidgetBundle {
     var body: some Widget {
-        MetricWidget(metric: .revenue)
-        MetricWidget(metric: .active)
-        MetricWidget(metric: .payout)
-        MetricWidget(metric: .pplns)
+        RevenueWidget()
+        ActiveSharesWidget()
+        LastPayoutWidget()
+        PPLNSWidget()
     }
 }
