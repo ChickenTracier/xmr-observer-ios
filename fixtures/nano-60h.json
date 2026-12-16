@@ -1,0 +1,13 @@
+{
+  "sidechain": "nano",
+  "period_seconds": 216000,
+  "hashrate_range": [7000, 8500],
+  "share_difficulty": 147000000,
+  "normal_shares": 9,
+  "uncle_shares": 1,
+  "orphaned_shares": 1,
+  "active_shares": 3,
+  "active_weight": 442760000,
+  "payout_atomic": [829891245, 819837777, 553381598, 552783151],
+  "expected_atomic": 2755893771
+}
