@@ -30,8 +30,20 @@ jobs:
           xcodebuild -scheme XMRObserver -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/xmr-distribution" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO build
-      - name: Run simulator tests
-        working-directory: ios
+      - name: Package simulator app
+        run: |
+          lipo -verify_arch arm64 x86_64 "$RUNNER_TEMP/xmr-distribution/Build/Products/Debug-iphonesimulator/XMRObserver.app/XMRObserver"
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/xmr-distribution/Build/Products/Debug-iphonesimulator/XMRObserver.app" \
+            "$RUNNER_TEMP/XMRObserver-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XMRObserver-Simulator
+          path: ${{ runner.temp }}/XMRObserver-Simulator.zip
+          if-no-files-found: error
+      - name: Boot iPhone simulator
+        id: simulator
+        timeout-minutes: 6
         run: |
           SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c '
@@ -48,20 +60,15 @@ jobs:
           else:
               sys.exit(f"No available iPhone simulator for the iOS {sdk} SDK")
           ' "$SDK_VERSION")
-          xcodebuild -scheme XMRObserver -destination "platform=iOS Simulator,id=$DEVICE_ID" \
-            -derivedDataPath "$RUNNER_TEMP/xmr-build" -resultBundlePath "$RUNNER_TEMP/XMRObserver.xcresult" \
-            CODE_SIGNING_ALLOWED=NO test
-      - name: Package simulator app
+          echo "device=$DEVICE_ID" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+      - name: Run simulator tests
+        timeout-minutes: 8
+        working-directory: ios
         run: |
-          lipo -verify_arch arm64 x86_64 "$RUNNER_TEMP/xmr-distribution/Build/Products/Debug-iphonesimulator/XMRObserver.app/XMRObserver"
-          ditto -c -k --keepParent \
-            "$RUNNER_TEMP/xmr-distribution/Build/Products/Debug-iphonesimulator/XMRObserver.app" \
-            "$RUNNER_TEMP/XMRObserver-Simulator.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: XMRObserver-Simulator
-          path: ${{ runner.temp }}/XMRObserver-Simulator.zip
-          if-no-files-found: error
+          xcodebuild -scheme XMRObserver -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.device }}" \
+            -derivedDataPath "$RUNNER_TEMP/xmr-distribution" -resultBundlePath "$RUNNER_TEMP/XMRObserver.xcresult" \
+            -parallel-testing-enabled NO ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO test
       - name: Package XCTest result
         if: always()
         run: |
