@@ -71,7 +71,8 @@ final class Monitoring {
                     events += reports(feed: result.feed, profile: profile, chain: chain, now: now)
                 }
                 for event in events {
-                    let record = StoredEvent(profile: profileID, event: event, notify: rules.enabled.contains(event.kind))
+                    let notify = rules.enabled.contains(event.kind)
+                    let record = StoredEvent(profile: profileID, event: event, notify: notify)
                     if existing.insert(record.id).inserted { context.insert(record) }
                 }
                 try context.save()

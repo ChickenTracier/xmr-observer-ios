@@ -26,6 +26,10 @@ final class WalletFlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["partialTotals"].firstMatch.waitForExistence(timeout: 10))
         let original = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "0.000829891245 XMR")).firstMatch
         XCTAssertTrue(original.waitForExistence(timeout: 10))
+        let dashboard = XCTAttachment(screenshot: app.screenshot())
+        dashboard.name = "Dashboard"
+        dashboard.lifetime = .keepAlways
+        add(dashboard)
 
         app.terminate()
         app.launch()

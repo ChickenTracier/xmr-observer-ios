@@ -194,3 +194,11 @@
 "Change wallet address" = "Change wallet address";
 "The app uses your public address to check Main, Mini, and Nano automatically." = "The app uses your public address to check Main, Mini, and Nano automatically.";
 "Partial or cached totals" = "Partial or cached totals";
+"Dashboard" = "Dashboard";
+"Sidechains" = "Sidechains";
+"Sidechain status" = "Sidechain status";
+"PPLNS position" = "PPLNS position";
+"Pool and network" = "Pool and network";
+"Daily payouts" = "Daily payouts";
+"Last successful update %@ ago" = "Last successful update %@ ago";
+"Allow notifications in iOS Settings" = "Allow notifications in iOS Settings";

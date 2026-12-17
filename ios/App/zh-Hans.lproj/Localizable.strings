@@ -194,3 +194,11 @@
 "Change wallet address" = "更换钱包地址";
 "The app uses your public address to check Main, Mini, and Nano automatically." = "应用使用公开地址自动查询 Main、Mini 和 Nano。";
 "Partial or cached totals" = "部分或缓存总额";
+"Dashboard" = "仪表盘";
+"Sidechains" = "侧链";
+"Sidechain status" = "侧链状态";
+"PPLNS position" = "PPLNS 位置";
+"Pool and network" = "矿池与网络";
+"Daily payouts" = "每日付款";
+"Last successful update %@ ago" = "上次成功更新：%@前";
+"Allow notifications in iOS Settings" = "请在 iOS 设置中允许通知";

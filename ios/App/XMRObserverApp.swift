@@ -30,9 +30,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        let route = Route(kind: info["kind"] as? String ?? "", subject: info["subject"] as? String ?? "",
+        guard let kindCode = info["kind"] as? String else { return }
+        let route = Route(kind: kindCode, subject: info["subject"] as? String ?? "",
                           profile: info["profile"] as? String ?? "", chain: info["chain"] as? String ?? "")
         await MainActor.run {
             let navigation = NavigationState.shared

@@ -45,10 +45,12 @@ struct DashboardRoot: View {
     private func tabs(_ profile: MinerProfile) -> some View {
         @Bindable var navigation = navigation
         return TabView(selection: $navigation.tab) {
-            Tab("Overview", systemImage: "rectangle.grid.2x2", value: .overview) {
+            Tab("Dashboard", systemImage: "rectangle.grid.2x2", value: .overview) {
                 NavigationStack {
-                    Overview(profile: profile, feeds: feeds)
-                        .navigationTitle("Overview")
+                    Dashboard(profile: profile, feeds: feeds)
+                        .refreshable { await refresh(force: true) }
+                        .navigationTitle("Dashboard")
+                        .navigationBarTitleDisplayMode(.inline)
                         .toolbar { toolbar }
                 }
             }
@@ -130,93 +132,56 @@ struct PeriodPicker: View {
     }
 }
 
-struct Overview: View {
+struct SidechainDetail: View {
+    let chain: Chain
+    let feed: Feed
     let profile: MinerProfile
-    let feeds: [Chain: Feed]
-    @State private var range = 7
-    @State private var start = Date.now.addingTimeInterval(-7 * 86400)
-    @State private var end = Date.now
 
     var body: some View {
-        let wallet = WalletOverview(feeds: feeds)
-        let payouts = wallet.payouts
-        let period = PeriodPicker.interval(range, start, end)
-        let sum = wallet.total()
-        let revenue = wallet.total(in: period)
-        let daily = revenue.flatMap { period.duration > 0 ? $0 / Decimal(period.duration / 86400) : nil }
         List {
-            Section("Wallet") {
-                Text(ProfileValidation.abbreviated(profile.wallet))
-                    .font(.system(.body, design: .monospaced))
-                    .accessibilityIdentifier("activeWallet")
-            }
-            Section("Observed payouts") {
-                if wallet.coverage() == .partial {
-                    Label("Partial or cached totals", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .accessibilityIdentifier("partialTotals")
+            Section("Sidechain status") {
+                let status = ChainStatus(feed)
+                Label(status.title, systemImage: status.icon).foregroundStyle(status.tint)
+                if let last = feed.health.lastSuccess {
+                    LabeledContent("Last successful update") { Text(last, format: .dateTime) }
                 }
-                Metric("Total observed", value: xmr(sum))
-                PeriodPicker(range: $range, start: $start, end: $end)
-                Metric("Period revenue", value: xmr(revenue))
-                Metric("Average daily revenue", value: xmr(daily))
-                if let last = payouts.map(\.date).max() {
-                    LabeledContent("Last payout") { Text(last, style: .relative) }
-                }
-                Text("Public outputs observed by Observer. History starts at the first synchronized range.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Section("Miner") {
-                Metric("Configured hashrate", value: profile.hashrate.map { "\($0.formatted()) H/s" })
-                if let share = feeds.values.flatMap({ $0.shares.values }).max(by: { $0.timestamp < $1.timestamp }) {
-                    LabeledContent("Last share") { Text(Date(timeIntervalSince1970: Double(share.timestamp)), style: .relative) }
+                if feed.indexed == false {
+                    Text("Address has no miner record on this sidechain.").foregroundStyle(.secondary)
                 }
             }
-            ForEach(Chain.observed) { chain in
-                Section(chain.label) {
-                    if let feed = feeds[chain] {
-                        health(feed)
-                        if feed.indexed == false {
-                            Text("Address has no miner record on this sidechain.").foregroundStyle(.secondary)
-                        }
-                        Metric("Active shares", value: feed.indexed.map { _ in feed.active.count.formatted() })
-                        Metric("Effective PPLNS weight", value: feed.effectiveActiveWeight?.formatted())
-                        Metric("Reward Share", value: feed.rewardShare?.formatted(.percent.precision(.fractionLength(3))))
-                        Metric("Estimated next-block reward", value: xmr(feed.estimatedReward))
-                        if let pool = feed.pool {
-                            let stats = Statistics.compute(feed, period: PeriodPicker.interval(1,start,end),
-                                inputs: .init(configuredHashrate: profile.hashrate, donationPercent: profile.donation, nextSeconds: 3600))
-                            Metric("Estimated hashrate", value: stats.map { "\($0.hashrate.formatted(.number.precision(.fractionLength(0)))) H/s" })
-                            Metric("Estimated pool hashrate", value: "\(pool.sidechain.estimatedHashrate.formatted(.number.precision(.fractionLength(0)))) H/s")
-                            Metric("Pool share difficulty", value: pool.sidechain.difficulty.formatted())
-                            Metric("Monero network difficulty", value: pool.mainchain.difficulty.formatted())
-                            Metric("Current pool effort", value: pool.sidechain.effort?.current.map { ($0 / 100).formatted(.percent.precision(.fractionLength(1))) })
-                            TimelineChart(feed: feed)
-                            NavigationLink("Pool block history") {
-                                List(feed.blocks) { block in
-                                    VStack(alignment: .leading) {
-                                        Text("Monero height \(block.mainBlock.height)")
-                                        if let at = block.mainBlock.timestamp { Text(Date(timeIntervalSince1970: Double(at)), format: .dateTime) }
-                                    }
-                                }
-                                .navigationTitle("Pool block history")
+            Section("PPLNS position") {
+                Metric("Active shares", value: feed.indexed.map { _ in feed.active.count.formatted() })
+                Metric("Effective PPLNS weight", value: feed.effectiveActiveWeight?.formatted())
+                Metric("Reward Share", value: feed.rewardShare?.formatted(.percent.precision(.fractionLength(3))))
+                Metric("Estimated next-block reward", value: xmr(feed.estimatedReward))
+                TimelineChart(feed: feed)
+            }
+            if let pool = feed.pool {
+                Section("Pool and network") {
+                    let stats = Statistics.compute(feed,
+                        period: DateInterval(start: .now.addingTimeInterval(-86400), end: .now),
+                        inputs: .init(configuredHashrate: profile.hashrate, donationPercent: profile.donation, nextSeconds: 3600))
+                    Metric("Estimated hashrate", value: stats.map { "\($0.hashrate.formatted(.number.precision(.fractionLength(0)))) H/s" })
+                    Metric("Configured hashrate", value: profile.hashrate.map { "\($0.formatted()) H/s" })
+                    Metric("Estimated pool hashrate", value: "\(pool.sidechain.estimatedHashrate.formatted(.number.precision(.fractionLength(0)))) H/s")
+                    Metric("Pool share difficulty", value: pool.sidechain.difficulty.formatted())
+                    Metric("Monero network difficulty", value: pool.mainchain.difficulty.formatted())
+                    Metric("Current pool effort", value: pool.sidechain.effort?.current.map { ($0 / 100).formatted(.percent.precision(.fractionLength(1))) })
+                }
+                Section("Pool block history") {
+                    ForEach(feed.blocks) { block in
+                        VStack(alignment: .leading) {
+                            Text("Monero height \(block.mainBlock.height)")
+                            if let time = block.mainBlock.timestamp {
+                                Text(Date(timeIntervalSince1970: Double(time)), format: .dateTime)
+                                    .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
-                    } else { Text("Awaiting synchronization").foregroundStyle(.secondary) }
+                    }
                 }
             }
         }
-    }
-
-    @ViewBuilder private func health(_ feed: Feed) -> some View {
-        if feed.health.failed {
-            Label("Observer unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-        } else if feed.health.stale() {
-            Label("Cached data is stale", systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange)
-        } else {
-            Label("Observer synchronized", systemImage: "checkmark.circle")
-        }
-        if let last = feed.health.lastSuccess { LabeledContent("Last successful update") { Text(last, format: .dateTime) } }
+        .navigationTitle(chain.label)
     }
 }
 
