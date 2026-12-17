@@ -113,6 +113,10 @@ struct Dashboard: View {
         let period = PeriodPicker.interval(range, start, end)
         let amount = overview.total(in: period)
         let days = amount == nil ? [] : dailyPayouts(period)
+        let calendar = Calendar.current
+        let firstDay = calendar.startOfDay(for: period.start)
+        let lastDay = calendar.startOfDay(for: period.end)
+        let chartEnd = calendar.date(byAdding: .day, value: 1, to: lastDay) ?? period.end
         return VStack(alignment: .leading, spacing: 14) {
             Text("Observed payouts").font(.headline)
             PeriodPicker(range: $range, start: $start, end: $end)
@@ -120,12 +124,12 @@ struct Dashboard: View {
             if !days.isEmpty {
                 Chart(days) { item in
                     BarMark(x: .value("Date", item.day, unit: .day), y: .value("XMR", item.amount))
-                        .foregroundStyle(Color.accentColor.gradient)
+                        .foregroundStyle(Color(red: 0.86, green: 0.33, blue: 0.09).gradient)
                         .cornerRadius(3)
                         .accessibilityLabel(Text(item.day, format: .dateTime.month().day()))
                         .accessibilityValue(Text(item.amount.formatted(.number.precision(.fractionLength(0...12))) + " XMR"))
                 }
-                .chartXScale(domain: period.start...period.end)
+                .chartXScale(domain: firstDay...chartEnd)
                 .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
                 .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
                 .frame(height: 120)

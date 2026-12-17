@@ -55,8 +55,8 @@ jobs:
         run: |
           app="$RUNNER_TEMP/XMRObserver.xcarchive/Products/Applications/XMRObserver.app"
           widget="$app/PlugIns/XMRWidgets.appex"
-          xcrun lipo -verify_arch arm64 "$app/XMRObserver"
-          xcrun lipo -verify_arch arm64 "$widget/XMRWidgets"
+          xcrun lipo "$app/XMRObserver" -verify_arch arm64
+          xcrun lipo "$widget/XMRWidgets" -verify_arch arm64
           stage="$RUNNER_TEMP/ipa"
           ipa="$RUNNER_TEMP/XMRObserver-unsigned.ipa"
           mkdir -p "$stage/Payload"
