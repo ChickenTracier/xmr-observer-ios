@@ -24,13 +24,14 @@ struct WalletPreferences: View {
                 Section {
                     NavigationLink {
                         WalletIdentity(profile: profile, feeds: feeds, save: saveProfile, saveRules: saveRules)
+                            .toolbar { PreferenceDone(close: { dismiss() }) }
                     } label: {
                         PreferenceLabel(title: "Wallet", detail: "Nickname, address, and background refresh",
                                         icon: "wallet.bifold", tint: .accentColor)
                     }
 
                     NavigationLink {
-                        WalletNotifications(profile: profile, save: saveRules)
+                        WalletNotifications(profile: profile, save: saveRules, close: { dismiss() })
                     } label: {
                         PreferenceLabel(title: "Notifications", detail: profile.rules.presetLabel,
                                         icon: "bell.badge", tint: .blue)
@@ -39,6 +40,7 @@ struct WalletPreferences: View {
 
                     NavigationLink {
                         WalletEstimates(profile: profile, save: saveProfile)
+                            .toolbar { PreferenceDone(close: { dismiss() }) }
                     } label: {
                         PreferenceLabel(title: "Estimates", detail: "Hashrate, power, and electricity costs",
                                         icon: "gauge.with.dots.needle.50percent", tint: .teal)
@@ -49,9 +51,7 @@ struct WalletPreferences: View {
             }
             .navigationTitle("Wallet preferences")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
+            .toolbar { PreferenceDone(close: { dismiss() }) }
         }
         .alert("Could not save monitoring data", isPresented: $failed) {
             Button("OK", role: .cancel) {}
@@ -159,6 +159,7 @@ private struct WalletIdentity: View {
 private struct WalletNotifications: View {
     let profile: MinerProfile
     let save: (Rules) -> Void
+    let close: () -> Void
 
     var body: some View {
         List {
@@ -194,6 +195,7 @@ private struct WalletNotifications: View {
             Section {
                 NavigationLink {
                     AdvancedNotifications(profile: profile, save: save)
+                        .toolbar { PreferenceDone(close: close) }
                 } label: {
                     PreferenceLabel(title: "Advanced", detail: "Categories, thresholds, and quiet hours",
                                     icon: "slider.horizontal.3", tint: .accentColor)
@@ -208,6 +210,7 @@ private struct WalletNotifications: View {
             }
         }
         .navigationTitle("Notifications")
+        .toolbar { PreferenceDone(close: close) }
     }
 }
 
@@ -370,6 +373,17 @@ private struct PreferenceLabel: View {
                 .padding(7)
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct PreferenceDone: ToolbarContent {
+    let close: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Done", action: close)
+                .accessibilityIdentifier("closeWalletPreferences")
         }
     }
 }

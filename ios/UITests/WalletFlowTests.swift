@@ -53,8 +53,7 @@ final class WalletFlowTests: XCTestCase {
 
         app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(openNotificationPreferences(app).isSelected)
-        app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Done"].tap()
+        app.buttons["closeWalletPreferences"].tap()
         let change = app.buttons["changeWallet"]
         XCTAssertTrue(change.waitForExistence(timeout: 5))
         change.tap()
