@@ -2,7 +2,8 @@
 import Foundation
 
 // Only launched by the UI test bundle. The public providers never receive synthetic addresses.
-struct UITestScenario: ObserverSource {
+actor UITestScenario: ObserverSource {
+    private var nanoChecks = 0
     static var id: UUID? {
         ProcessInfo.processInfo.environment["XMR_UI_TEST_ID"].flatMap(UUID.init(uuidString:))
     }
@@ -25,10 +26,18 @@ struct UITestScenario: ObserverSource {
 
     func payouts(_ base: URL, _ wallet: String, since: Int64) async throws -> [Payout] {
         // Main and Nano deliberately report the same payout.
-        [Payout(mainId: "synthetic-block", coinbaseId: "synthetic-coinbase", mainHeight: 3_000_000,
-                sideHeight: 6_999, timestamp: Int64(Date.now.timeIntervalSince1970) - 60,
-                coinbaseReward: wallet.hasSuffix("A") ? 829_891_245 : 553_381_598,
-                coinbaseOutputIndex: 0, globalOutputIndex: nil)]
+        let now = Int64(Date.now.timeIntervalSince1970)
+        let original = Payout(mainId: "synthetic-block", coinbaseId: "synthetic-coinbase", mainHeight: 3_000_000,
+                              sideHeight: 6_999, timestamp: now - 60,
+                              coinbaseReward: wallet.hasSuffix("A") ? 829_891_245 : 553_381_598,
+                              coinbaseOutputIndex: 0, globalOutputIndex: nil)
+        guard ProcessInfo.processInfo.environment["XMR_UI_TEST_REFRESH"] == "1",
+              base.host == Chain.nano.endpoint.host, wallet.hasSuffix("A") else { return [original] }
+        nanoChecks += 1
+        guard nanoChecks > 1 else { return [original] }
+        return [original, Payout(mainId: "synthetic-block", coinbaseId: "synthetic-coinbase", mainHeight: 3_000_000,
+                                 sideHeight: 6_999, timestamp: now, coinbaseReward: 553_381_598,
+                                 coinbaseOutputIndex: 1, globalOutputIndex: nil)]
     }
 
     func mainAt(_ base: URL, height: Int64) async throws -> MainBlock {

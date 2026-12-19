@@ -213,6 +213,26 @@ enum EventKind: String, CaseIterable, Codable, Identifiable, Sendable {
     var isRaffle: Bool { [.raffleWon, .eligibility, .bonusStarted, .bonusEnded].contains(self) }
 }
 
+enum NotificationPreset: String, CaseIterable, Identifiable {
+    case payouts, payoutsAndShares, shares, all, off
+
+    var id: Self { self }
+
+    var kinds: Set<EventKind> {
+        switch self {
+        case .payouts: [.payout]
+        case .payoutsAndShares: [.payout, .share, .uncle, .orphan]
+        case .shares: [.share, .uncle, .orphan]
+        case .all: Set(EventKind.allCases.filter { !$0.isRaffle })
+        case .off: []
+        }
+    }
+
+    static func matching(_ kinds: Set<EventKind>) -> Self? {
+        allCases.first { $0.kinds == kinds }
+    }
+}
+
 struct WalletOverview {
     enum Coverage: Equatable { case unavailable, partial, current }
 

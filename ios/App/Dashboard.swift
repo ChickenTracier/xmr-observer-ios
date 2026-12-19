@@ -52,24 +52,20 @@ struct DashboardRoot: View {
         return TabView(selection: $navigation.tab) {
             Tab("Dashboard", systemImage: "rectangle.grid.2x2", value: .overview) {
                 NavigationStack {
-                    Dashboard(profile: profile, feeds: feeds)
-                        .refreshable { await refresh(force: true) }
+                    Dashboard(profile: profile, feeds: feeds) { await refresh(force: true) }
                         .navigationTitle("Dashboard")
                         .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { toolbar }
                 }
             }
             Tab("Activity", systemImage: "list.bullet.rectangle", value: .activity) {
                 ActivityView(profile: profile, feeds: feeds, route: navigation.route?.profile == profile.id.uuidString ? navigation.route : nil)
                     .refreshable { await refresh(force: true) }
-                    .toolbar { toolbar }
             }
             Tab("Analytics", systemImage: "chart.xyaxis.line", value: .analytics) {
                 NavigationStack {
                     AnalyticsView(profile: profile, feeds: feeds)
                         .refreshable { await refresh(force: true) }
                         .navigationTitle("Analytics")
-                        .toolbar { toolbar }
                 }
             }
             Tab("Raffle", systemImage: "ticket", value: .raffle) {
@@ -77,13 +73,13 @@ struct DashboardRoot: View {
                     RaffleView(profile: profile)
                         .id(profile.id)
                         .navigationTitle("Raffle")
-                        .toolbar { toolbar }
                 }
             }
             Tab("Settings", systemImage: "gearshape", value: .settings) {
                 NavigationStack {
-                    SettingsView(profile: profile)
-                        .refreshable { await refresh(force: true) }
+                    SettingsView(profile: profile, refreshing: refreshing.contains(profile.id)) {
+                        await refresh(force: true)
+                    }
                         .navigationTitle("Settings")
                 }
             }
@@ -91,22 +87,12 @@ struct DashboardRoot: View {
         .tabViewStyle(.sidebarAdaptable)
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                Task { await refresh(force: true) }
-            } label: {
-                if let id = profile?.id, refreshing.contains(id) { ProgressView() } else { Label("Refresh Observer", systemImage: "arrow.clockwise") }
-            }
-            .disabled(profile.map { refreshing.contains($0.id) } ?? true)
-        }
-    }
-
     private func refresh(force: Bool) async {
-        guard let id = profile?.id, refreshing.insert(id).inserted else { return }
-        defer { refreshing.remove(id) }
-        do { try await Monitoring.shared.refresh(context, force: force) }
+        guard let profile else { return }
+        let id = profile.id
+        if force && !refreshing.insert(id).inserted { return }
+        defer { if force { refreshing.remove(id) } }
+        do { try await Monitoring.shared.refresh(context, profile: profile, force: force) }
         catch is CancellationError {}
         catch { failed = true }
     }

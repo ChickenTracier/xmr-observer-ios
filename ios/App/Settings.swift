@@ -4,6 +4,8 @@ import UserNotifications
 
 struct SettingsView: View {
     let profile: MinerProfile
+    let refreshing: Bool
+    let refresh: @MainActor @Sendable () async -> Void
     @Environment(\.modelContext) private var context
     @AppStorage(WalletSelection.key) private var selected = ""
     @Query(sort: \MinerProfile.created) private var profiles: [MinerProfile]
@@ -52,6 +54,22 @@ struct SettingsView: View {
                 Text(profile.wallet)
                     .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                 Button("Wallet preferences", systemImage: "slider.horizontal.3") { editing = profile }
+                    .accessibilityIdentifier("walletPreferences")
+            }
+            Section("Data refresh") {
+                Button {
+                    Task { await refresh() }
+                } label: {
+                    HStack {
+                        Label("Refresh Observer", systemImage: "arrow.clockwise")
+                        if refreshing {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(refreshing)
+                .accessibilityIdentifier("refreshObserver")
             }
             Section("Notifications") {
                 Button("Request notification permission", systemImage: "bell") {
@@ -68,7 +86,7 @@ struct SettingsView: View {
             NavigationStack { WalletSetup(currentWallet: profile.wallet) }
         }
         .sheet(item: $editing) { item in
-            NavigationStack { ProfileEditor(profile: item, feeds: feeds(for: item)) }
+            WalletPreferences(profile: item, feeds: feeds(for: item))
         }
         .confirmationDialog("Remove this wallet from watches?", isPresented: Binding(
             get: { archiving != nil }, set: { if !$0 { archiving = nil } }
@@ -197,161 +215,6 @@ struct WalletSetup: View {
             context.rollback()
             failed = true
         }
-    }
-}
-
-struct ProfileEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var context
-    let profile: MinerProfile
-    let feeds: [Chain: Feed]
-    @State private var nickname = ""
-    @State private var minimumPayout = ""
-    @State private var hashrate = ""
-    @State private var donation = ""
-    @State private var wattage = ""
-    @State private var cost = ""
-    @State private var conversion = ""
-    @State private var registration = ""
-    @State private var rules = Rules()
-    @State private var failed = false
-    @State private var initialized = false
-
-    var body: some View {
-        Form {
-            Section("Wallet nickname") {
-                TextField("Wallet nickname (optional)", text: $nickname)
-                ForEach(Chain.observed) { chain in
-                    if let alias = feeds[chain]?.alias { Metric("Observer alias", value: "\(alias) · \(chain.label)") }
-                }
-            }
-            Section("Local notification delivery") {
-                Toggle("Refresh this wallet in background", isOn: Binding(
-                    get: { rules.background != false }, set: { rules.background = $0 }
-                ))
-                Toggle("Mute this wallet", isOn: Binding(
-                    get: { rules.muted == true }, set: { rules.muted = $0 }
-                ))
-                Toggle("Play notification sound", isOn: Binding(
-                    get: { rules.sound != false }, set: { rules.sound = $0 }
-                ))
-                numberField("Minimum payout alert (XMR)", $minimumPayout)
-            }
-            Section("Notification sidechains") {
-                ForEach(Chain.observed) { chain in
-                    Toggle(chain.label, isOn: Binding(
-                        get: { rules.chains?.contains(chain) ?? true },
-                        set: { value in
-                            var chains = rules.chains ?? Set(Chain.observed)
-                            if value { chains.insert(chain) } else { chains.remove(chain) }
-                            rules.chains = chains
-                        }
-                    ))
-                }
-            }
-            Section("Optional estimates") {
-                numberField("Average hashrate (H/s)", $hashrate)
-                numberField("XMRig donation (%)", $donation)
-                numberField("Power consumption (W)", $wattage)
-                numberField("Electricity price per kWh", $cost)
-                numberField("Price per XMR in the same currency", $conversion)
-                TextField("Public raffle registration note", text: $registration)
-            }
-            Section("Notification categories") {
-                ForEach(EventKind.allCases) { kind in
-                    Toggle(kind.title, isOn: Binding(
-                        get: { rules.enabled.contains(kind) },
-                        set: { if $0 { rules.enabled.insert(kind) } else { rules.enabled.remove(kind) } }
-                    ))
-                    .disabled(kind.isRaffle)
-                }
-                Text("Raffle alerts require verified wallet-specific provider records.").font(.footnote)
-            }
-            Section("Notification thresholds") {
-                Stepper("Share gap · \(rules.shareHours) h", value: $rules.shareHours, in: 1...720)
-                Stepper("Payout gap · \(rules.payoutHours) h", value: $rules.payoutHours, in: 1...2160)
-                Stepper("Orphan rate · \(Int(rules.orphanPercent))%", value: $rules.orphanPercent, in: 1...100)
-                Toggle("Quiet hours", isOn: $rules.quiet)
-                if rules.quiet {
-                    Stepper("Start hour · \(rules.quietStart)", value: $rules.quietStart, in: 0...23)
-                    Stepper("End hour · \(rules.quietEnd)", value: $rules.quietEnd, in: 0...23)
-                }
-            }
-        }
-        .navigationTitle("Wallet preferences")
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!valid) }
-        }
-        .onAppear { initialize() }
-        .alert("Could not save monitoring data", isPresented: $failed) { Button("OK", role: .cancel) {} }
-    }
-
-    private func numberField(_ title: LocalizedStringKey, _ field: Binding<String>) -> some View {
-        TextField(title, text: field).keyboardType(.decimalPad)
-    }
-
-    private var valid: Bool {
-        [hashrate, donation, wattage, cost, conversion].allSatisfy { trim($0).isEmpty || decimal($0) != nil } &&
-        (decimal(donation) ?? 0) <= 100 &&
-        (trim(minimumPayout).isEmpty || atomicThreshold != nil)
-    }
-
-    private func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func decimal(_ s: String) -> Decimal? {
-        let sep = Locale.current.decimalSeparator ?? "."
-        let value = trim(s).replacingOccurrences(of: sep, with: ".")
-        guard value.range(of: #"^[0-9]{1,15}(\.[0-9]{1,12})?$"#, options: .regularExpression) != nil else { return nil }
-        return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
-    }
-
-    private var atomicThreshold: Int64? {
-        guard let value = decimal(minimumPayout), value * Money.scale <= Decimal(Int64.max) else { return nil }
-        return NSDecimalNumber(decimal: value * Money.scale).int64Value
-    }
-
-    private func double(_ s: String) -> Double? { decimal(s).map { NSDecimalNumber(decimal: $0).doubleValue } }
-
-    private func initialize() {
-        guard !initialized else { return }
-        initialized = true
-        nickname = profile.localNickname ?? ""
-        minimumPayout = profile.rules.minimumPayoutAtomic.map {
-            Money.xmr(Decimal($0)).formatted(.number.grouping(.never).precision(.fractionLength(0...12)))
-        } ?? ""
-        hashrate = profile.hashrate.map { $0.formatted(.number.grouping(.never)) } ?? ""
-        donation = profile.donation.map { $0.formatted(.number.grouping(.never)) } ?? ""
-        wattage = profile.watts.map { $0.formatted(.number.grouping(.never)) } ?? ""
-        cost = profile.costText ?? ""
-        conversion = profile.xmrPriceText ?? ""
-        registration = profile.registration ?? ""
-        rules = profile.rules
-    }
-
-    private func save() {
-        let localName = String(trim(nickname).prefix(64))
-        profile.name = localName.isEmpty ? ProfileValidation.abbreviated(profile.wallet) : localName
-        rules.minimumPayoutAtomic = atomicThreshold
-        profile.hashrate = double(hashrate)
-        profile.donation = double(donation)
-        profile.watts = double(wattage)
-        profile.costText = decimal(cost)?.description
-        profile.xmrPriceText = decimal(conversion)?.description
-        profile.registration = trim(registration).isEmpty ? nil : trim(registration)
-        profile.rules = rules
-        do {
-            let id = profile.id
-            let events = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
-            let changed = events.filter { event in
-                guard let kind = event.kind, let chain = event.chain else { return true }
-                return !rules.allows(kind, on: chain)
-            }
-            for event in changed where event.notificationState == "queued" { event.notificationState = "suppressed" }
-            try context.save()
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: changed.map(\.id))
-            dismiss()
-        } catch { context.rollback(); failed = true }
     }
 }
 

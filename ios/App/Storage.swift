@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-struct Rules: Codable {
+struct Rules: Codable, Equatable {
     var enabled: Set<EventKind> = [.payout]
     var quiet = false
     var quietStart = 22
@@ -16,8 +16,10 @@ struct Rules: Codable {
     var archived: Bool?
     var minimumPayoutAtomic: Int64?
 
-    func allows(_ kind: EventKind, on chain: Chain) -> Bool {
-        muted != true && archived != true && enabled.contains(kind) && (chains?.contains(chain) ?? true)
+    func allows(_ kind: EventKind, on chain: Chain, payoutAtomic: Int64?) -> Bool {
+        guard muted != true, archived != true, enabled.contains(kind), chains?.contains(chain) ?? true else { return false }
+        guard kind == .payout, let minimumPayoutAtomic else { return true }
+        return payoutAtomic.map { $0 >= minimumPayoutAtomic } ?? false
     }
 
     func deliveryDate(_ now: Date, calendar: Calendar = .current) -> Date {

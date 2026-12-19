@@ -7,6 +7,19 @@ import Foundation
 #endif
 
 final class CoreTests: XCTestCase {
+    func testNotificationPresetsMatchSupportedCategories() {
+        XCTAssertEqual(NotificationPreset.payouts.kinds, [.payout])
+        XCTAssertEqual(NotificationPreset.shares.kinds, [.share, .uncle, .orphan])
+        XCTAssertEqual(NotificationPreset.payoutsAndShares.kinds, [.payout, .share, .uncle, .orphan])
+        XCTAssertEqual(NotificationPreset.all.kinds.count, EventKind.allCases.filter { !$0.isRaffle }.count)
+        XCTAssertFalse(NotificationPreset.all.kinds.contains(where: \.isRaffle))
+        XCTAssertEqual(NotificationPreset.matching([]), .off)
+        XCTAssertNil(NotificationPreset.matching([.payout, .daily]))
+        for preset in NotificationPreset.allCases {
+            XCTAssertEqual(NotificationPreset.matching(preset.kinds), preset)
+        }
+    }
+
     private func payout(_ index: UInt64, _ amount: Int64) -> Payout {
         Payout(mainId: "block", coinbaseId: "coinbase", mainHeight: 100, sideHeight: 200,
                timestamp: 1, coinbaseReward: amount, coinbaseOutputIndex: index, globalOutputIndex: nil)

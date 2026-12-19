@@ -19,9 +19,8 @@ final class Monitoring {
         synchronizer = ObserverSync(client: ObserverClient.shared)
     }
 
-    func refresh(_ context: ModelContext, force: Bool = false) async throws {
-        guard let profile = try WalletSelection.current(context) else { return }
-        try await refresh(context, profile: profile, force: force)
+    func refresh(_ context: ModelContext, profile: MinerProfile, force: Bool) async throws {
+        try await syncWallet(context, profile: profile, force: force)
         try updateWidget(context)
     }
 
@@ -43,13 +42,18 @@ final class Monitoring {
         let batch = Array(others.prefix(1)) + (foreground.map { [$0] } ?? []) + Array(others.dropFirst())
         for profile in batch {
             try Task.checkCancellation()
-            try await refresh(context, profile: profile, force: false)
+            try await syncWallet(context, profile: profile, force: false)
         }
         try updateWidget(context)
     }
 
-    private func refresh(_ context: ModelContext, profile: MinerProfile, force: Bool) async throws {
+    private func syncWallet(_ context: ModelContext, profile: MinerProfile, force: Bool) async throws {
         let profileID = profile.id
+        while force && running.contains(profileID) {
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        try Task.checkCancellation()
+        guard !profile.isDeleted, profile.rules.archived != true else { return }
         guard running.insert(profileID).inserted else { return }
         defer { running.remove(profileID) }
 
@@ -100,8 +104,7 @@ final class Monitoring {
                 }
                 for event in events {
                     let amount = result.feed.payouts[event.subject]?.coinbaseReward
-                    let aboveMinimum = rules.minimumPayoutAtomic.map { (amount ?? -1) >= $0 } ?? true
-                    let notify = rules.allows(event.kind, on: chain) && (event.kind != .payout || aboveMinimum)
+                    let notify = rules.allows(event.kind, on: chain, payoutAtomic: amount)
                     let record = StoredEvent(profile: profileID, event: event, notify: notify)
                     if existing.insert(record.id).inserted { context.insert(record) }
                 }
@@ -142,8 +145,8 @@ final class Monitoring {
         for event in queued {
             let rules = profile.rules
             guard let kind = event.kind, let chain = event.chain,
-                  rules.allows(kind, on: chain), Date.now.timeIntervalSince(event.date) < 86400,
-                  kind != .payout || (rules.minimumPayoutAtomic.map { (feeds[chain]?.payouts[event.subject]?.coinbaseReward ?? -1) >= $0 } ?? true) else {
+                  rules.allows(kind, on: chain, payoutAtomic: feeds[chain]?.payouts[event.subject]?.coinbaseReward),
+                  Date.now.timeIntervalSince(event.date) < 86400 else {
                 event.notificationState = "suppressed"
                 continue
             }
@@ -161,7 +164,11 @@ final class Monitoring {
             let delay = at.timeIntervalSinceNow
             let trigger = delay > 1 ? UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false) : nil
             try await center.add(UNNotificationRequest(identifier: event.id, content: content, trigger: trigger))
-            event.notificationState = "scheduled"
+            if event.notificationState == "queued" {
+                event.notificationState = "scheduled"
+            } else {
+                center.removePendingNotificationRequests(withIdentifiers: [event.id])
+            }
             try context.save()
         }
         try context.save()

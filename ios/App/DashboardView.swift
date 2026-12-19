@@ -4,6 +4,7 @@ import SwiftUI
 struct Dashboard: View {
     let profile: MinerProfile
     let feeds: [Chain: Feed]
+    let refresh: @MainActor @Sendable () async -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var range = 7
@@ -13,20 +14,27 @@ struct Dashboard: View {
     private var overview: WalletOverview { WalletOverview(feeds: feeds) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                hero
-                summary
-                payouts
-                poolLinks
-                sidechains
-            }
-            .frame(maxWidth: 1050)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
+        List {
+            dashboardRow(hero)
+            dashboardRow(summary)
+            dashboardRow(payouts)
+            dashboardRow(poolLinks)
+            dashboardRow(sidechains)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .refreshable { await refresh() }
+        .accessibilityIdentifier("dashboardFeed")
+    }
+
+    private func dashboardRow(_ content: some View) -> some View {
+        content
+            .frame(maxWidth: 1050)
+            .frame(maxWidth: .infinity)
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 
     private var hero: some View {
@@ -154,10 +162,12 @@ struct Dashboard: View {
             NavigationLink { PoolAnalytics(defaultFeeds: feeds) } label: {
                 dashboardLink("Pool analytics", icon: "chart.xyaxis.line")
             }
+            .buttonStyle(.plain)
             Divider().padding(.leading, 15)
             NavigationLink { MiningRules(kind: .pool) } label: {
                 dashboardLink("Pool rules", icon: "book")
             }
+            .buttonStyle(.plain)
         }
         .dashboardSurface()
     }
