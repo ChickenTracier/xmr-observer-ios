@@ -288,3 +288,22 @@
 "Mining" = "Mining";
 "Electricity and profitability" = "Electricity and profitability";
 "Enter a number in the allowed range." = "Enter a number in the allowed range.";
+
+"Display mode" = "Display mode";
+"List" = "List";
+"Charts" = "Charts";
+"Report" = "Report";
+"Chart options" = "Chart options";
+"Chart layout" = "Chart layout";
+"Combined" = "Combined";
+"Separate" = "Separate";
+"Series" = "Series";
+"Choose chart series" = "Choose chart series";
+"No cached events match the filters" = "No cached events match the filters";
+"Events over time" = "Events over time";
+"Events" = "Events";
+"Observed shares" = "Observed shares";
+"Share count" = "Share count";
+"Revenue" = "Revenue";
+"No cached data for these chart series" = "No cached data for these chart series";
+"The ranges show 95% Poisson uncertainty." = "The ranges show 95% Poisson uncertainty.";

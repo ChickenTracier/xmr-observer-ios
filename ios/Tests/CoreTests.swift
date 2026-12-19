@@ -96,6 +96,37 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(report.uncleRate, 1.0 / 11)
         XCTAssertTrue(report.approximated)
         XCTAssertNil(report.payoutProbability)
+
+        feed.firstHistory = period.start
+        feed.health.lastSuccess = period.end
+        let timeline = AnalysisBucket.compute(feed, buckets: ChartBuckets(period),
+            inputs: .init(configuredHashrate: 7750, donationPercent: 0, nextSeconds: 3600))
+        XCTAssertEqual(timeline.compactMap { $0.statistics?.discoveries }.reduce(0, +), report.discoveries)
+        XCTAssertEqual(timeline.compactMap { $0.statistics?.expected }.reduce(0, +), try XCTUnwrap(report.expected), accuracy: 0.001)
+        XCTAssertTrue(timeline.allSatisfy { $0.payoutAtomic == nil })
+    }
+
+    func testChartBucketsKeepBoundaryEventsAndExactCanonicalPayouts() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let period = DateInterval(start: Date(timeIntervalSince1970: 0), duration: 7200)
+        let buckets = ChartBuckets(period, calendar: calendar)
+        XCTAssertEqual(buckets.index(at: Date(timeIntervalSince1970: 3600)), 1)
+        XCTAssertNil(buckets.index(at: period.end))
+        let long = ChartBuckets(DateInterval(start: period.start, duration: 86400 * 365 * 10), calendar: calendar)
+        XCTAssertLessThanOrEqual(long.buckets.count, 30)
+        XCTAssertEqual(long.buckets.last?.interval.end, period.start.addingTimeInterval(86400 * 365 * 10))
+
+        let first = payout(0, 829_891_245)
+        let second = payout(1, 819_837_777)
+        let reorg = payout(2, 553_381_598)
+        var feed = Feed()
+        feed.payouts = [first.id: first, second.id: second, reorg.id: reorg]
+        feed.reorged = [reorg.id]
+        let trends = AnalysisBucket.compute(feed, buckets: buckets,
+            inputs: .init(configuredHashrate: nil, donationPercent: nil, nextSeconds: 3600))
+        XCTAssertEqual(trends.map(\.payoutAtomic), [Decimal(1_649_729_022), nil])
+        XCTAssertTrue(trends.allSatisfy { $0.statistics == nil })
     }
 
     func testWalletTotalsRemainExplicitlyPartialAfterProviderFailure() {

@@ -288,3 +288,22 @@
 "Mining" = "挖矿参数";
 "Electricity and profitability" = "电费与利润";
 "Enter a number in the allowed range." = "请输入有效范围内的数字。";
+
+"Display mode" = "显示模式";
+"List" = "列表";
+"Charts" = "图表";
+"Report" = "报告";
+"Chart options" = "图表选项";
+"Chart layout" = "图表布局";
+"Combined" = "合并";
+"Separate" = "分开";
+"Series" = "数据系列";
+"Choose chart series" = "请选择要显示的指标";
+"No cached events match the filters" = "没有符合筛选条件的缓存事件";
+"Events over time" = "事件趋势";
+"Events" = "事件数";
+"Observed shares" = "观测份额数";
+"Share count" = "份额数";
+"Revenue" = "收入";
+"No cached data for these chart series" = "所选指标暂无缓存数据";
+"The ranges show 95% Poisson uncertainty." = "误差线表示泊松模型的 95% 置信区间。";

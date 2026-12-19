@@ -24,6 +24,9 @@ struct ActivityView: View {
     @State private var range = 90
     @State private var start = Date.now.addingTimeInterval(-7 * 86400)
     @State private var end = Date.now
+    @State private var screen = ChartScreen.details
+    @State private var chartLayout = ChartLayout.combined
+    @State private var chartKinds: Set<EventKind> = [.payout, .share, .uncle, .orphan]
     @State private var exporter = false
     @State private var exportType: UTType = .json
     @State private var exportFailed = false
@@ -47,6 +50,12 @@ struct ActivityView: View {
             return feed.shares.values.filter { period.contains(Date(timeIntervalSince1970: Double($0.timestamp))) }
                 .map { ShareRow(chain: sidechain, share: $0) }
         }.sorted { $0.share.timestamp > $1.share.timestamp }
+    }
+    private var filteredEvents: [StoredEvent] {
+        events.filter {
+            $0.profile == profile?.id && (chain == .auto || $0.chain == chain) &&
+            (kind.isEmpty || $0.kindCode == kind) && period.contains($0.date)
+        }
     }
 
     var body: some View {
@@ -80,6 +89,18 @@ struct ActivityView: View {
     private var activity: some View {
         List {
             if horizontalSize != .regular { filters }
+            Section {
+                Picker("Display mode", selection: $screen) {
+                    Text("List").tag(ChartScreen.details)
+                    Text("Charts").tag(ChartScreen.charts)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("activityDisplayMode")
+                if screen == .charts {
+                    ChartOptions(keys: kind.isEmpty ? EventKind.allCases.filter { !$0.isRaffle } : [],
+                                 title: { Text($0.title) }, selected: $chartKinds, layout: $chartLayout)
+                }
+            }
             if let route, !route.subject.isEmpty, ![EventKind.daily.rawValue, EventKind.weekly.rawValue, EventKind.monthly.rawValue].contains(route.kind) {
                 let payment = payments.first { $0.payout.id == route.subject }
                 let share = shares.first { $0.share.id == route.subject }
@@ -96,47 +117,10 @@ struct ActivityView: View {
                     }
                 }
             }
-            let filtered = events.filter {
-                $0.profile == profile?.id && (chain == .auto || $0.chain == chain) &&
-                (kind.isEmpty || $0.kindCode == kind) && period.contains($0.date)
-            }
-            if !filtered.isEmpty {
-                Section("Monitoring events") {
-                    ForEach(filtered) { entry in
-                        VStack(alignment: .leading) {
-                            Text(entry.kind?.title ?? "XMR Observer")
-                            Text(entry.date, format: .dateTime).foregroundStyle(.secondary)
-                            if !entry.subject.isEmpty { Text(entry.subject).font(.caption).textSelection(.enabled) }
-                        }
-                    }
-                }
-            }
-            if kind.isEmpty || [EventKind.payout,.payoutReorg,.mature].map(\.rawValue).contains(kind) {
-                Section("Payout history") {
-                    ForEach(payments.filter { item in
-                        switch EventKind(rawValue: kind) {
-                        case .payoutReorg: feeds[item.chain]?.reorged.contains(item.payout.id) == true
-                        case .mature: feeds[item.chain]?.mature.contains(item.payout.id) == true
-                        default: true
-                        }
-                    }) { paymentLink($0) }
-                    if payments.isEmpty { Text("No cached payouts for this period").foregroundStyle(.secondary) }
-                }
-            }
-            if kind.isEmpty || [EventKind.share,.uncle,.orphan,.entered,.expired,.canonical].map(\.rawValue).contains(kind) {
-                Section("Share history") {
-                    ForEach(shares.filter { item in
-                        switch EventKind(rawValue: kind) {
-                        case .share: item.share.kind == .normal
-                        case .uncle: item.share.kind == .uncle
-                        case .orphan: item.share.kind == .orphan
-                        case .entered: feeds[item.chain]?.active.contains(item.share.id) == true
-                        case .expired: isExpired(item)
-                        default: true
-                        }
-                    }) { shareLink($0) }
-                    if shares.isEmpty { Text("No cached shares for this period").foregroundStyle(.secondary) }
-                }
+            if screen == .charts {
+                charts
+            } else {
+                records
             }
         }
         .navigationTitle("Activity")
@@ -154,6 +138,98 @@ struct ActivityView: View {
             if case .failure = result { exportFailed = true }
         }
         .alert("Export failed", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
+    }
+
+    @ViewBuilder
+    private var records: some View {
+        let filtered = filteredEvents
+        if !filtered.isEmpty {
+            Section("Monitoring events") {
+                ForEach(filtered) { entry in
+                    VStack(alignment: .leading) {
+                        Text(entry.kind?.title ?? "XMR Observer")
+                        Text(entry.date, format: .dateTime).foregroundStyle(.secondary)
+                        if !entry.subject.isEmpty { Text(entry.subject).font(.caption).textSelection(.enabled) }
+                    }
+                }
+            }
+        }
+        if kind.isEmpty || [EventKind.payout,.payoutReorg,.mature].map(\.rawValue).contains(kind) {
+            Section("Payout history") {
+                ForEach(payments.filter { item in
+                    switch EventKind(rawValue: kind) {
+                    case .payoutReorg: feeds[item.chain]?.reorged.contains(item.payout.id) == true
+                    case .mature: feeds[item.chain]?.mature.contains(item.payout.id) == true
+                    default: true
+                    }
+                }) { paymentLink($0) }
+                if payments.isEmpty { Text("No cached payouts for this period").foregroundStyle(.secondary) }
+            }
+        }
+        if kind.isEmpty || [EventKind.share,.uncle,.orphan,.entered,.expired,.canonical].map(\.rawValue).contains(kind) {
+            Section("Share history") {
+                ForEach(shares.filter { item in
+                    switch EventKind(rawValue: kind) {
+                    case .share: item.share.kind == .normal
+                    case .uncle: item.share.kind == .uncle
+                    case .orphan: item.share.kind == .orphan
+                    case .entered: feeds[item.chain]?.active.contains(item.share.id) == true
+                    case .expired: isExpired(item)
+                    default: true
+                    }
+                }) { shareLink($0) }
+                if shares.isEmpty { Text("No cached shares for this period").foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var charts: some View {
+        let visible = EventKind(rawValue: kind).map { [$0] } ?? EventKind.allCases.filter { chartKinds.contains($0) }
+        let buckets = ChartBuckets(period)
+        let series = chartSeries(visible, buckets: buckets)
+        if visible.isEmpty {
+            ContentUnavailableView("Choose chart series", systemImage: "slider.horizontal.3")
+        } else if series.allSatisfy({ $0.points.isEmpty }) {
+            ContentUnavailableView("No cached events match the filters", systemImage: "chart.bar.xaxis")
+        } else {
+            TrendCharts(title: "Events over time", unit: String(localized: "Events"),
+                        buckets: buckets, series: series, style: .stacked, layout: chartLayout)
+        }
+    }
+
+    private func chartSeries(_ visible: [EventKind], buckets: ChartBuckets) -> [TrendSeries] {
+        let historyKinds: Set<EventKind> = [.payout, .share, .uncle, .orphan]
+        var counts: [EventKind: [Int: Int]] = [:]
+        func count(_ event: EventKind, at date: Date) {
+            guard visible.contains(event), let index = buckets.index(at: date) else { return }
+            counts[event, default: [:]][index, default: 0] += 1
+        }
+        if visible.contains(.payout) {
+            for payment in payments where feeds[payment.chain]?.reorged.contains(payment.payout.id) != true {
+                count(.payout, at: payment.payout.date)
+            }
+        }
+        if visible.contains(where: { $0 == .share || $0 == .uncle || $0 == .orphan }) {
+            for row in shares {
+                let event: EventKind? = switch row.share.kind {
+                case .normal: .share
+                case .uncle: .uncle
+                case .orphan: .orphan
+                case .unknown: nil
+                }
+                if let event { count(event, at: Date(timeIntervalSince1970: Double(row.share.timestamp))) }
+            }
+        }
+        for event in filteredEvents {
+            if let kind = event.kind, !historyKinds.contains(kind) { count(kind, at: event.date) }
+        }
+        return visible.map { kind in
+            let points = (counts[kind] ?? [:]).sorted { $0.key < $1.key }.map { index, amount in
+                TrendPoint(bucket: index, value: Double(amount), displayValue: amount.formatted())
+            }
+            return TrendSeries(title: kind.title, color: kind.chartColor, points: points)
+        }
     }
 
     private func paymentLink(_ item: PaymentRow) -> some View {

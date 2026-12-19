@@ -2,6 +2,10 @@ import Charts
 import SwiftUI
 
 struct Dashboard: View {
+    private enum Destination: Hashable {
+        case poolAnalytics, poolRules, sidechain(Chain)
+    }
+
     let profile: MinerProfile
     let feeds: [Chain: Feed]
     let refresh: @MainActor @Sendable () async -> Void
@@ -10,6 +14,7 @@ struct Dashboard: View {
     @State private var range = 7
     @State private var start = Date.now.addingTimeInterval(-7 * 86400)
     @State private var end = Date.now
+    @State private var destination: Destination?
 
     private var overview: WalletOverview { WalletOverview(feeds: feeds) }
 
@@ -26,6 +31,16 @@ struct Dashboard: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .refreshable { await refresh() }
         .accessibilityIdentifier("dashboardFeed")
+        .navigationDestination(item: $destination) { item in
+            switch item {
+            case .poolAnalytics: PoolAnalytics(defaultFeeds: feeds)
+            case .poolRules: MiningRules(kind: .pool)
+            case .sidechain(let chain):
+                if let feed = feeds[chain] {
+                    SidechainDetail(chain: chain, feed: feed, profile: profile)
+                }
+            }
+        }
     }
 
     private func dashboardRow(_ content: some View) -> some View {
@@ -159,12 +174,12 @@ struct Dashboard: View {
 
     private var poolLinks: some View {
         VStack(spacing: 0) {
-            NavigationLink { PoolAnalytics(defaultFeeds: feeds) } label: {
+            Button { destination = .poolAnalytics } label: {
                 dashboardLink("Pool analytics", icon: "chart.xyaxis.line")
             }
             .buttonStyle(.plain)
             Divider().padding(.leading, 15)
-            NavigationLink { MiningRules(kind: .pool) } label: {
+            Button { destination = .poolRules } label: {
                 dashboardLink("Pool rules", icon: "book")
             }
             .buttonStyle(.plain)
@@ -191,12 +206,13 @@ struct Dashboard: View {
                       alignment: .leading, spacing: 10) {
                 ForEach(Chain.observed) { chain in
                     if let feed = feeds[chain] {
-                        NavigationLink {
-                            SidechainDetail(chain: chain, feed: feed, profile: profile)
+                        Button {
+                            destination = .sidechain(chain)
                         } label: {
                             sidechainCard(chain, feed: feed, canOpen: true)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("dashboard-sidechain-\(chain.rawValue)")
                     } else {
                         sidechainCard(chain, feed: nil, canOpen: false)
                     }
@@ -233,6 +249,7 @@ struct Dashboard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(15)
         .dashboardSurface()
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

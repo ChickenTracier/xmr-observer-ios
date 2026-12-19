@@ -9,6 +9,14 @@ struct AnalyticsView: View {
     @State private var start = Date.now.addingTimeInterval(-7 * 86400)
     @State private var end = Date.now
     @State private var horizon = 1
+    @State private var screen = ChartScreen.details
+    @State private var chartLayout = ChartLayout.combined
+    @State private var chartSeries: Set<AnalyticsSeries> = [.observedShares, .expectedShares, .observedRevenue, .expectedRevenue]
+
+    private var inputs: Statistics.Inputs {
+        .init(configuredHashrate: profile?.hashrate, donationPercent: profile?.donation,
+              nextSeconds: Double(horizon) * 3600)
+    }
 
     var body: some View {
         let period = PeriodPicker.interval(range, start, end)
@@ -19,10 +27,25 @@ struct AnalyticsView: View {
                     ForEach(Chain.observed) { Text($0.label).tag($0) }
                 }
                 PeriodPicker(range: $range, start: $start, end: $end)
-                Stepper("Share probability horizon · \(horizon) h", value: $horizon, in: 1...168)
+                if screen == .details {
+                    Stepper("Share probability horizon · \(horizon) h", value: $horizon, in: 1...168)
+                }
             }
-            if let feed, let result = Statistics.compute(feed, period: period,
-                inputs: .init(configuredHashrate: profile?.hashrate, donationPercent: profile?.donation, nextSeconds: Double(horizon) * 3600)) {
+            Section {
+                Picker("Display mode", selection: $screen) {
+                    Text("Report").tag(ChartScreen.details)
+                    Text("Charts").tag(ChartScreen.charts)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("analyticsDisplayMode")
+                if screen == .charts {
+                    ChartOptions(keys: AnalyticsSeries.allCases, title: { Text($0.title) },
+                                 selected: $chartSeries, layout: $chartLayout)
+                }
+            }
+            if screen == .charts, let feed {
+                AnalyticsCharts(feed: feed, period: period, inputs: inputs, selected: chartSeries, layout: chartLayout)
+            } else if let feed, let result = Statistics.compute(feed, period: period, inputs: inputs) {
                 Section("Share production") {
                     Metric("Discoveries", value: result.discoveries.formatted())
                     Metric("Shares per day", value: number(result.sharesPerDay))

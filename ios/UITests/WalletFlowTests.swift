@@ -74,6 +74,16 @@ final class WalletFlowTests: XCTestCase {
         XCTAssertTrue(active.waitForExistence(timeout: 8))
         XCTAssertEqual(active.label, "4AAAAAAA…AAAAAAAA")
         XCTAssertTrue(refreshed.waitForExistence(timeout: 10))
+
+        app.buttons["Activity"].firstMatch.tap()
+        app.buttons["Charts"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["chartOptions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Events over time"].firstMatch.exists)
+
+        app.buttons["Analytics"].firstMatch.tap()
+        app.buttons["Charts"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["chartOptions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Revenue"].firstMatch.exists)
     }
 
     @MainActor
