@@ -14,9 +14,21 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct ObserverMiner: Decodable, Sendable {
+    let id: UInt64
+    let alias: String?
+
+    var nickname: String? {
+        guard let alias else { return nil }
+        let clean = alias.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        let value = String(String.UnicodeScalarView(clean)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : String(value.prefix(64))
+    }
+}
+
 protocol ObserverSource: Sendable {
     func pool(_ base: URL) async throws -> Pool
-    func indexed(_ base: URL, _ wallet: String) async throws -> Bool
+    func miner(_ base: URL, _ wallet: String) async throws -> ObserverMiner?
     func found(_ base: URL) async throws -> [FoundBlock]
     func shares(_ base: URL, _ wallet: String, orphan: Bool) async throws -> [Share]
     func window(_ base: URL, _ wallet: String, top: Int64, depth: Int64, includeUncles: Bool) async throws -> [Share]
@@ -111,13 +123,12 @@ actor ObserverClient: ObserverSource {
         return result
     }
 
-    func indexed(_ base: URL, _ wallet: String) async throws -> Bool {
-        struct Miner: Decodable { let id: UInt64 }
+    func miner(_ base: URL, _ wallet: String) async throws -> ObserverMiner? {
         do {
-            let miner = try await decode(Miner.self, base.appending(path: "api/miner_info/\(wallet)"))
+            let miner = try await decode(ObserverMiner.self, base.appending(path: "api/miner_info/\(wallet)"))
             guard miner.id > 0 else { throw ProviderError.invalidPayload }
-            return true
-        } catch ProviderError.status(404) { return false }
+            return miner
+        } catch ProviderError.status(404) { return nil }
     }
 
     func found(_ base: URL) async throws -> [FoundBlock] {
@@ -168,6 +179,11 @@ struct RaffleStats: Codable, Sendable {
 struct RaffleHistory: Codable, Sendable {
     let registered: Bool?
     let body: String?
+    var parsed: RaffleRecords? = nil
+
+    var records: RaffleRecords? {
+        parsed ?? body.flatMap { try? RaffleRecords.parse($0) }
+    }
 }
 
 extension ObserverClient {
@@ -188,6 +204,6 @@ extension ObserverClient {
             }
             return RaffleHistory(registered: false, body: nil)
         }
-        return RaffleHistory(registered: nil, body: body)
+        return RaffleHistory(registered: nil, body: nil, parsed: try RaffleRecords.parse(body))
     }
 }

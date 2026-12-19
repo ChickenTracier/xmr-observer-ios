@@ -98,7 +98,7 @@ struct XMRObserverApp: App {
     private static func refreshInBackground(_ container: ModelContainer?) async {
         schedule()
         if let container {
-            try? await Monitoring.shared.refresh(container.mainContext)
+            try? await Monitoring.shared.refreshSubscribed(container.mainContext)
         }
     }
 

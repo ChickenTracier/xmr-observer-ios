@@ -164,6 +164,7 @@ struct Feed: Codable, Sendable {
     var reorged = Set<String>()
     var mature = Set<String>()
     var indexed: Bool?
+    var alias: String?
     var firstHistory: Date?
     var earliestHeight: Int64?
     var observations: [Observation] = []

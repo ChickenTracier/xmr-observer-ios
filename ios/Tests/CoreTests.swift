@@ -122,6 +122,38 @@ final class CoreTests: XCTestCase {
     }
     #endif
 
+    func testRaffleJSONAndNewlineLogBecomeRecords() throws {
+        let history = try RaffleRecords.parse("""
+        {"wins":[{"date":"2026-12-16","round_type":"donor","bonus_hr":12.5}],"count":1}
+        """)
+        XCTAssertEqual(history.items.count, 2)
+        let winner = try XCTUnwrap(history.items.first { $0.group == "wins" })
+        XCTAssertTrue(winner.fields.contains(.init(label: "round type", value: "donor")))
+        XCTAssertTrue(winner.fields.contains(.init(label: "bonus hr", value: "12.5")))
+        let lines = try RaffleRecords.parse("""
+        [2026-12-16 12:00:00] Round started
+        [2026-12-16 13:00:00] Round finished
+        """)
+        XCTAssertEqual(lines.items.map(\.group), ["2026-12-16 12:00:00", "2026-12-16 13:00:00"])
+        XCTAssertEqual(lines.items.last?.fields.first?.value, "Round finished")
+    }
+
+    func testRaffleTabularHistoryDoesNotExposeMalformedJSON() throws {
+        let result = try RaffleRecords.parse("date,result\n2026-12-16,\"eligible, selected\"")
+        XCTAssertEqual(result.items.first?.fields.last, .init(label: "result", value: "eligible, selected"))
+        XCTAssertThrowsError(try RaffleRecords.parse("{invalid json"))
+        XCTAssertThrowsError(try RaffleRecords.parse("<html>error</html>"))
+        let cached = RaffleHistory(registered: nil, body: "[{\"round\":4}]")
+        XCTAssertEqual(cached.records?.items.first?.fields.first?.value, "4")
+    }
+
+    func testObserverAliasIsOptionalAndSanitized() throws {
+        let miner = try JSONDecoder().decode(ObserverMiner.self, from: Data(#"{"id":1,"alias":"  miner\n  "}"#.utf8))
+        XCTAssertEqual(miner.nickname, "miner")
+        let unnamed = try JSONDecoder().decode(ObserverMiner.self, from: Data(#"{"id":2}"#.utf8))
+        XCTAssertNil(unnamed.nickname)
+    }
+
     func testStaleness() {
         let epoch = Date(timeIntervalSince1970: 100)
         let health = ProviderHealth(lastSuccess: epoch, lastAttempt: epoch, failed: false)

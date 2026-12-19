@@ -5,7 +5,7 @@ Inspected [Observer route handlers](https://git.gammaspectra.live/P2Pool/observe
 | Route | Contract |
 | --- | --- |
 | /api/pool_info | Side height, timestamp, difficulty, consensus block time, maximum window size, current window block count and weight, uncle penalty percent, current effort percent. Main tip, difficulty, block reward/base reward and coinbase unlock depth. |
-| /api/miner_info/{address} | Numeric miner ID and per-inclusion share counts. Unknown miners return 404 with JSON error of not_found. |
+| /api/miner_info/{address} | Numeric miner ID, optional public `alias`, and per-inclusion share counts. Unknown miners return 404 with JSON error of not_found. |
 | /api/shares?miner=…&limit=… | Verified-chain normal and uncle rows. Template and main IDs, effective and side heights, timestamp, difficulty, inclusion, software ID/version and uncle_of for uncles. A limit applies without an offset cursor. |
 | /api/side_blocks?miner=…&inclusion=0&limit=… | Orphaned share rows. Confirmed inclusion 0 on a nonempty public Nano request. |
 | /api/side_blocks_in_window/{address}?from=…&window=… | Height-bounded verified-chain history. Bound the current query to the pool snapshot and use separate height windows for historical pages. Cap is consensus window × 28. The web miner dashboard checks side_height > tip − depth. |
@@ -26,3 +26,8 @@ Both /cgi-bin/p2pool_bonus_history_api.cgi and /cgi-bin/p2pool_bonus_history_log
 The [consensus implementation at v5.0.7](https://git.gammaspectra.live/P2Pool/consensus/src/tag/v5.0.7/p2pool/sidechain/utils.go) confirms that the PPLNS window is bounded by both consensus depth and dynamic weight. The uncle penalty is integer floor(weight × percent / 100) and is transferred to the including share. The dashboard uses Observer's current window depth, tip, nested uncle rows and total weight. The result is a snapshot estimate, especially near the dynamic window edge.
 
 The [raffle FAQ](https://xmrvsbeast.com/p2pool/faq.html) names the two miner history routes without publishing their success schema. The public [round page](https://xmrvsbeast.com/p2pool/) presents bonus and donation hashrate in kH/s. Provider values remain visible in the app because the stats endpoint does not specify units in the payload.
+
+
+The Nano `/api/shares` list yielded a publicly advertised miner alias. A live `/api/miner_info/{address}` query for that miner returned an `alias` field. The App gives a local nickname precedence, then falls back to observed aliases in Main, Mini, Nano order. The source and test data contain no real wallet address from this check.
+
+The same public address returned the documented plain-text registration error on both raffle history endpoints. The history UI can render bounded JSON records, JSON-lines, delimited records and timestamp-prefixed log lines. These formats are covered with synthetic fixtures. No schema for a registered live address was assumed. The rules cards follow the [official pool description](https://github.com/SChernykh/p2pool#how-pplns-works), [raffle rules](https://xmrvsbeast.com/p2pool/rules.html) and [raffle FAQ](https://xmrvsbeast.com/p2pool/faq.html).

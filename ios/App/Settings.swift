@@ -4,25 +4,62 @@ import UserNotifications
 
 struct SettingsView: View {
     let profile: MinerProfile
+    @Environment(\.modelContext) private var context
+    @AppStorage(WalletSelection.key) private var selected = ""
+    @Query(sort: \MinerProfile.created) private var profiles: [MinerProfile]
+    @Query private var cache: [StoredFeed]
     @State private var changingAddress = false
-    @State private var editing = false
+    @State private var editing: MinerProfile?
+    @State private var archiving: MinerProfile?
+    @State private var failed = false
 
     var body: some View {
         List {
-            Section("Wallet") {
-                Text(profile.wallet)
-                    .font(.system(.footnote, design: .monospaced))
-                    .textSelection(.enabled)
-                Button("Change wallet address") { changingAddress = true }
+            Section("Wallets") {
+                ForEach(profiles.filter { $0.rules.archived != true }) { item in
+                    let feeds = feeds(for: item)
+                    Button {
+                        choose(item)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.id == profile.id ? "checkmark.circle.fill" : "wallet.bifold")
+                                .foregroundStyle(item.id == profile.id ? Color.accentColor : Color.secondary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.displayName(feeds)).foregroundStyle(.primary)
+                                Text(ProfileValidation.abbreviated(item.wallet))
+                                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if item.rules.background == false {
+                                Image(systemName: "pause.circle").foregroundStyle(.secondary)
+                                    .accessibilityLabel("Background watch paused")
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("watch-\(ProfileValidation.abbreviated(item.wallet))")
+                    .contextMenu {
+                        Button("Wallet preferences", systemImage: "slider.horizontal.3") { editing = item }
+                    }
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("Remove wallet", systemImage: "archivebox", role: .destructive) { archiving = item }
+                        Button("Edit", systemImage: "slider.horizontal.3") { editing = item }.tint(.accentColor)
+                    }
+                }
+                Button("Add or switch wallet", systemImage: "plus.circle") { changingAddress = true }
                     .accessibilityIdentifier("changeWallet")
-                Button("Wallet preferences") { editing = true }
+            }
+            Section("Selected wallet") {
+                Text(profile.wallet)
+                    .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                Button("Wallet preferences", systemImage: "slider.horizontal.3") { editing = profile }
             }
             Section("Notifications") {
-                Button("Request notification permission") {
+                Button("Request notification permission", systemImage: "bell") {
                     Task {
                         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
                     }
                 }
+                Button("Send local test alert", systemImage: "bell.badge") { Task { await testAlert() } }
                 Text("iOS schedules standalone refresh opportunistically. Refresh intervals and real-time notification delivery vary.")
                     .font(.footnote)
             }
@@ -30,9 +67,61 @@ struct SettingsView: View {
         .sheet(isPresented: $changingAddress) {
             NavigationStack { WalletSetup(currentWallet: profile.wallet) }
         }
-        .sheet(isPresented: $editing) {
-            NavigationStack { ProfileEditor(profile: profile) }
+        .sheet(item: $editing) { item in
+            NavigationStack { ProfileEditor(profile: item, feeds: feeds(for: item)) }
         }
+        .confirmationDialog("Remove this wallet from watches?", isPresented: Binding(
+            get: { archiving != nil }, set: { if !$0 { archiving = nil } }
+        ), presenting: archiving) { item in
+            Button("Remove wallet", role: .destructive) { archive(item) }
+        } message: { _ in
+            Text("Its history will be available if you add the address again.")
+        }
+        .alert("Could not save monitoring data", isPresented: $failed) { Button("OK", role: .cancel) {} }
+    }
+
+    private func feeds(for item: MinerProfile) -> [Chain: Feed] {
+        cache.reduce(into: [:]) { result, row in
+            if row.profile == item.id && row.fingerprint == item.streamFingerprint, let chain = row.chain {
+                result[chain] = row.read()
+            }
+        }
+    }
+
+    private func choose(_ item: MinerProfile) {
+        selected = item.id.uuidString
+        NavigationState.shared.route = nil
+        NavigationState.shared.tab = .overview
+    }
+
+    private func archive(_ item: MinerProfile) {
+        do {
+            let id = item.id
+            let events = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
+            var rules = item.rules
+            rules.archived = true
+            item.rules = rules
+            for event in events where event.notificationState == "queued" { event.notificationState = "suppressed" }
+            try context.save()
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: events.map(\.id))
+            if id == profile.id { selected = "" }
+            try Monitoring.shared.updateWidget(context)
+        } catch {
+            context.rollback()
+            failed = true
+        }
+    }
+
+    private func testAlert() async {
+        let center = UNUserNotificationCenter.current()
+        do {
+            guard try await center.requestAuthorization(options: [.alert, .sound]) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = String(localized: "XMR Observer test")
+            content.body = String(localized: "Local notifications are available on this device.")
+            if profile.rules.sound != false { content.sound = .default }
+            try await center.add(UNNotificationRequest(identifier: "xmr-local-test", content: content, trigger: nil))
+        } catch { failed = true }
     }
 }
 
@@ -43,6 +132,7 @@ struct WalletSetup: View {
     @Query(sort: \MinerProfile.created) private var profiles: [MinerProfile]
     let currentWallet: String?
     @State private var input = ""
+    @State private var nickname = ""
     @State private var failed = false
 
     private var wallet: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -58,6 +148,7 @@ struct WalletSetup: View {
                     .submitLabel(.go)
                     .onSubmit { if valid { save() } }
                     .accessibilityIdentifier("walletAddress")
+                TextField("Wallet nickname (optional)", text: $nickname)
                 if !wallet.isEmpty && !ProfileValidation.wallet(wallet) {
                     Text("Enter a 95-character public mainnet address.").foregroundStyle(.orange)
                 }
@@ -70,7 +161,7 @@ struct WalletSetup: View {
                     .accessibilityIdentifier("monitorWallet")
             }
         }
-        .navigationTitle(currentWallet == nil ? Text("Monitor a wallet") : Text("Change wallet address"))
+        .navigationTitle(currentWallet == nil ? Text("Monitor a wallet") : Text("Add or switch wallet"))
         .toolbar {
             if currentWallet != nil {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -82,24 +173,22 @@ struct WalletSetup: View {
     private func save() {
         guard valid else { return }
         do {
-            let previous = WalletSelection.current(in: profiles, preferred: selected)
+            let localName = String(nickname.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
             let next: MinerProfile
             if let cached = profiles.first(where: { $0.wallet == wallet }) {
                 next = cached
+                if !localName.isEmpty { next.name = localName }
+                if next.rules.archived == true {
+                    var rules = next.rules
+                    rules.archived = false
+                    next.rules = rules
+                }
             } else {
-                next = MinerProfile(name: ProfileValidation.abbreviated(wallet), wallet: wallet, chain: .auto)
+                next = MinerProfile(name: localName.isEmpty ? ProfileValidation.abbreviated(wallet) : localName,
+                                    wallet: wallet, chain: .auto)
                 context.insert(next)
             }
-            let pending: [String]
-            if let id = previous?.id {
-                let old = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
-                pending = old.map(\.id)
-                for event in old where event.notificationState == "queued" { event.notificationState = "suppressed" }
-            } else {
-                pending = []
-            }
             try context.save()
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: pending)
             selected = next.id.uuidString
             NavigationState.shared.route = nil
             NavigationState.shared.tab = .overview
@@ -115,6 +204,9 @@ struct ProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     let profile: MinerProfile
+    let feeds: [Chain: Feed]
+    @State private var nickname = ""
+    @State private var minimumPayout = ""
     @State private var hashrate = ""
     @State private var donation = ""
     @State private var wattage = ""
@@ -127,6 +219,36 @@ struct ProfileEditor: View {
 
     var body: some View {
         Form {
+            Section("Wallet nickname") {
+                TextField("Wallet nickname (optional)", text: $nickname)
+                ForEach(Chain.observed) { chain in
+                    if let alias = feeds[chain]?.alias { Metric("Observer alias", value: "\(alias) · \(chain.label)") }
+                }
+            }
+            Section("Local notification delivery") {
+                Toggle("Refresh this wallet in background", isOn: Binding(
+                    get: { rules.background != false }, set: { rules.background = $0 }
+                ))
+                Toggle("Mute this wallet", isOn: Binding(
+                    get: { rules.muted == true }, set: { rules.muted = $0 }
+                ))
+                Toggle("Play notification sound", isOn: Binding(
+                    get: { rules.sound != false }, set: { rules.sound = $0 }
+                ))
+                numberField("Minimum payout alert (XMR)", $minimumPayout)
+            }
+            Section("Notification sidechains") {
+                ForEach(Chain.observed) { chain in
+                    Toggle(chain.label, isOn: Binding(
+                        get: { rules.chains?.contains(chain) ?? true },
+                        set: { value in
+                            var chains = rules.chains ?? Set(Chain.observed)
+                            if value { chains.insert(chain) } else { chains.remove(chain) }
+                            rules.chains = chains
+                        }
+                    ))
+                }
+            }
             Section("Optional estimates") {
                 numberField("Average hashrate (H/s)", $hashrate)
                 numberField("XMRig donation (%)", $donation)
@@ -171,7 +293,8 @@ struct ProfileEditor: View {
 
     private var valid: Bool {
         [hashrate, donation, wattage, cost, conversion].allSatisfy { trim($0).isEmpty || decimal($0) != nil } &&
-        (decimal(donation) ?? 0) <= 100
+        (decimal(donation) ?? 0) <= 100 &&
+        (trim(minimumPayout).isEmpty || atomicThreshold != nil)
     }
 
     private func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -183,11 +306,20 @@ struct ProfileEditor: View {
         return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
     }
 
+    private var atomicThreshold: Int64? {
+        guard let value = decimal(minimumPayout), value * Money.scale <= Decimal(Int64.max) else { return nil }
+        return NSDecimalNumber(decimal: value * Money.scale).int64Value
+    }
+
     private func double(_ s: String) -> Double? { decimal(s).map { NSDecimalNumber(decimal: $0).doubleValue } }
 
     private func initialize() {
         guard !initialized else { return }
         initialized = true
+        nickname = profile.localNickname ?? ""
+        minimumPayout = profile.rules.minimumPayoutAtomic.map {
+            Money.xmr(Decimal($0)).formatted(.number.grouping(.never).precision(.fractionLength(0...12)))
+        } ?? ""
         hashrate = profile.hashrate.map { $0.formatted(.number.grouping(.never)) } ?? ""
         donation = profile.donation.map { $0.formatted(.number.grouping(.never)) } ?? ""
         wattage = profile.watts.map { $0.formatted(.number.grouping(.never)) } ?? ""
@@ -198,6 +330,9 @@ struct ProfileEditor: View {
     }
 
     private func save() {
+        let localName = String(trim(nickname).prefix(64))
+        profile.name = localName.isEmpty ? ProfileValidation.abbreviated(profile.wallet) : localName
+        rules.minimumPayoutAtomic = atomicThreshold
         profile.hashrate = double(hashrate)
         profile.donation = double(donation)
         profile.watts = double(wattage)
@@ -206,7 +341,15 @@ struct ProfileEditor: View {
         profile.registration = trim(registration).isEmpty ? nil : trim(registration)
         profile.rules = rules
         do {
+            let id = profile.id
+            let events = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id }))
+            let changed = events.filter { event in
+                guard let kind = event.kind, let chain = event.chain else { return true }
+                return !rules.allows(kind, on: chain)
+            }
+            for event in changed where event.notificationState == "queued" { event.notificationState = "suppressed" }
             try context.save()
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: changed.map(\.id))
             dismiss()
         } catch { context.rollback(); failed = true }
     }
@@ -219,6 +362,13 @@ struct RaffleView: View {
 
     var body: some View {
         List {
+            Section {
+                NavigationLink {
+                    MiningRules(kind: .raffle)
+                } label: {
+                    Label("Raffle rules", systemImage: "book")
+                }
+            }
             Section("Public round") {
                 Metric("Round type", value: cached.stats?.roundType)
                 Metric("Selected winner as published", value: cached.stats?.winner)
@@ -238,19 +388,42 @@ struct RaffleView: View {
                 } else { Text("Server registration status unavailable.") }
                 Text("Verified server eligibility is unavailable.")
             }
-            Section("History") {
-                if let body = cached.history?.body { Text(body).font(.system(.footnote, design: .monospaced)).textSelection(.enabled) }
-                else { Text("No verified history records") }
-                health(cached.historyHealth)
-            }
-            Section("Log") {
-                if let body = cached.log?.body { Text(body).font(.system(.footnote, design: .monospaced)).textSelection(.enabled) }
-                else { Text("No verified log records") }
-                health(cached.logHealth)
-            }
+            records("History", cached.history, icon: "trophy", status: cached.historyHealth)
+            records("Log", cached.log, icon: "list.bullet.rectangle", status: cached.logHealth)
         }
         .task(id: profile?.wallet) { await refresh() }
         .refreshable { await refresh() }
+    }
+
+    private func records(_ title: LocalizedStringKey, _ history: RaffleHistory?,
+                         icon: String, status: ProviderHealth) -> some View {
+        Section {
+            if let records = history?.records, !records.items.isEmpty {
+                ForEach(Array(records.items.prefix(8).enumerated()), id: \.offset) { _, item in
+                    RaffleRecordCard(record: item)
+                }
+                if records.items.count > 8 {
+                    NavigationLink("View all records") {
+                        List {
+                            ForEach(Array(records.items.enumerated()), id: \.offset) { _, item in
+                                RaffleRecordCard(record: item)
+                            }
+                            if records.truncated { Text("Showing the first 300 records.").foregroundStyle(.secondary) }
+                        }
+                        .navigationTitle(title)
+                    }
+                }
+            } else if history?.registered == false {
+                Text("This address is not registered.").foregroundStyle(.secondary)
+            } else if status.lastSuccess != nil {
+                Text("No records reported.").foregroundStyle(.secondary)
+            } else {
+                Text("Awaiting synchronization").foregroundStyle(.secondary)
+            }
+            health(status)
+        } header: {
+            Label(title, systemImage: icon)
+        }
     }
 
     @ViewBuilder private func health(_ status: ProviderHealth) -> some View {
@@ -289,5 +462,30 @@ struct RaffleView: View {
             } catch { cached.logHealth.failed = true }
         }
         if !Task.isCancelled { UserDefaults.standard.set(try? JSONEncoder().encode(cached), forKey: key) }
+    }
+}
+
+private struct RaffleRecordCard: View {
+    let record: RaffleRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if let group = record.group {
+                Text(group).font(.subheadline.weight(.semibold))
+            }
+            ForEach(Array(record.fields.enumerated()), id: \.offset) { _, field in
+                if field.label.isEmpty {
+                    Text(field.value).font(.subheadline).textSelection(.enabled)
+                } else {
+                    LabeledContent {
+                        Text(field.value).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
+                    } label: {
+                        Text(field.label.capitalized).foregroundStyle(.secondary)
+                    }
+                    .font(.footnote)
+                }
+            }
+        }
+        .padding(.vertical, 5)
     }
 }

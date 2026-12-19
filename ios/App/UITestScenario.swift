@@ -18,7 +18,7 @@ struct UITestScenario: ObserverSource {
                              consensus: .init(minerRewardUnlockTime: 60)))
     }
 
-    func indexed(_ base: URL, _ wallet: String) async throws -> Bool { true }
+    func miner(_ base: URL, _ wallet: String) async throws -> ObserverMiner? { ObserverMiner(id: 1, alias: "Test miner") }
     func found(_ base: URL) async throws -> [FoundBlock] { [] }
     func shares(_ base: URL, _ wallet: String, orphan: Bool) async throws -> [Share] { [] }
     func window(_ base: URL, _ wallet: String, top: Int64, depth: Int64, includeUncles: Bool) async throws -> [Share] { [] }

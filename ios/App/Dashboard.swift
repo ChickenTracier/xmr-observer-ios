@@ -34,6 +34,11 @@ struct DashboardRoot: View {
             try? Monitoring.shared.updateWidget(context)
             await refresh(force: false)
         }
+        .onChange(of: navigation.route?.profile, initial: true) { _, id in
+            if let id, profiles.contains(where: { $0.id.uuidString == id && $0.rules.archived != true }) {
+                selected = id
+            }
+        }
         .onChange(of: phase) { _, phase in
             if phase == .active { Task { await refresh(force: false) } }
         }
@@ -56,11 +61,13 @@ struct DashboardRoot: View {
             }
             Tab("Activity", systemImage: "list.bullet.rectangle", value: .activity) {
                 ActivityView(profile: profile, feeds: feeds, route: navigation.route?.profile == profile.id.uuidString ? navigation.route : nil)
+                    .refreshable { await refresh(force: true) }
                     .toolbar { toolbar }
             }
             Tab("Analytics", systemImage: "chart.xyaxis.line", value: .analytics) {
                 NavigationStack {
                     AnalyticsView(profile: profile, feeds: feeds)
+                        .refreshable { await refresh(force: true) }
                         .navigationTitle("Analytics")
                         .toolbar { toolbar }
                 }
@@ -76,6 +83,7 @@ struct DashboardRoot: View {
             Tab("Settings", systemImage: "gearshape", value: .settings) {
                 NavigationStack {
                     SettingsView(profile: profile)
+                        .refreshable { await refresh(force: true) }
                         .navigationTitle("Settings")
                 }
             }

@@ -51,5 +51,12 @@ final class WalletFlowTests: XCTestCase {
         let switched = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "0.000553381598 XMR")).firstMatch
         XCTAssertTrue(switched.waitForExistence(timeout: 10))
         XCTAssertFalse(original.exists)
+        app.buttons["Settings"].firstMatch.tap()
+        let earlier = app.buttons["watch-4AAAAAAA…AAAAAAAA"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 8))
+        earlier.tap()
+        XCTAssertTrue(active.waitForExistence(timeout: 8))
+        XCTAssertEqual(active.label, "4AAAAAAA…AAAAAAAA")
+        XCTAssertTrue(original.waitForExistence(timeout: 10))
     }
 }

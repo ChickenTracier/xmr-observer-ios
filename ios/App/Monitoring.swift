@@ -21,6 +21,34 @@ final class Monitoring {
 
     func refresh(_ context: ModelContext, force: Bool = false) async throws {
         guard let profile = try WalletSelection.current(context) else { return }
+        try await refresh(context, profile: profile, force: force)
+        try updateWidget(context)
+    }
+
+    func refreshSubscribed(_ context: ModelContext) async throws {
+        let profiles = try context.fetch(FetchDescriptor<MinerProfile>())
+        let rows = try context.fetch(FetchDescriptor<StoredFeed>())
+        let current = try WalletSelection.current(context)
+        var lastAttempt: [UUID: Date] = [:]
+        for row in rows {
+            if let attempt = row.read()?.health.lastAttempt {
+                lastAttempt[row.profile] = max(lastAttempt[row.profile] ?? .distantPast, attempt)
+            }
+        }
+        let watched = profiles.filter { $0.rules.archived != true && $0.rules.background != false }
+            .sorted { (lastAttempt[$0.id] ?? .distantPast) < (lastAttempt[$1.id] ?? .distantPast) }
+        let others = watched.filter { $0.id != current?.id }.prefix(2)
+        let foreground = current.flatMap { $0.rules.background == false ? nil : $0 }
+        // Put one waiting subscription first so a short background grant can still rotate through watches.
+        let batch = Array(others.prefix(1)) + (foreground.map { [$0] } ?? []) + Array(others.dropFirst())
+        for profile in batch {
+            try Task.checkCancellation()
+            try await refresh(context, profile: profile, force: false)
+        }
+        try updateWidget(context)
+    }
+
+    private func refresh(_ context: ModelContext, profile: MinerProfile, force: Bool) async throws {
         let profileID = profile.id
         guard running.insert(profileID).inserted else { return }
         defer { running.remove(profileID) }
@@ -47,7 +75,7 @@ final class Monitoring {
             }
             for try await (chain, result) in group {
                 try Task.checkCancellation()
-                guard try WalletSelection.current(context)?.id == profileID else { group.cancelAll(); break }
+                guard !profile.isDeleted, profile.rules.archived != true else { group.cancelAll(); break }
                 if let entry = stored.first(where: { $0.chain == chain }) {
                     entry.fingerprint = fingerprint
                     try entry.write(result.feed)
@@ -71,15 +99,15 @@ final class Monitoring {
                     events += reports(feed: result.feed, profile: profile, chain: chain, now: now)
                 }
                 for event in events {
-                    let notify = rules.enabled.contains(event.kind)
+                    let amount = result.feed.payouts[event.subject]?.coinbaseReward
+                    let aboveMinimum = rules.minimumPayoutAtomic.map { (amount ?? -1) >= $0 } ?? true
+                    let notify = rules.allows(event.kind, on: chain) && (event.kind != .payout || aboveMinimum)
                     let record = StoredEvent(profile: profileID, event: event, notify: notify)
                     if existing.insert(record.id).inserted { context.insert(record) }
                 }
                 try context.save()
             }
         }
-        try updateWidget(context)
-        guard try WalletSelection.current(context)?.id == profileID else { return }
         try await deliver(context, profile: profile)
     }
 
@@ -109,18 +137,23 @@ final class Monitoring {
         guard status == .authorized || status == .provisional || status == .ephemeral else { return }
         let id = profile.id
         let queued = try context.fetch(FetchDescriptor<StoredEvent>(predicate: #Predicate { $0.profile == id && $0.notificationState == "queued" }))
+        let feedRows = try context.fetch(FetchDescriptor<StoredFeed>(predicate: #Predicate { $0.profile == id }))
+        let feeds = feedRows.reduce(into: [Chain: Feed]()) { if let chain = $1.chain { $0[chain] = $1.read() } }
         for event in queued {
-            guard try WalletSelection.current(context)?.id == id else { return }
-            guard let kind = event.kind,
-                  profile.rules.enabled.contains(kind), Date.now.timeIntervalSince(event.date) < 86400 else {
+            let rules = profile.rules
+            guard let kind = event.kind, let chain = event.chain,
+                  rules.allows(kind, on: chain), Date.now.timeIntervalSince(event.date) < 86400,
+                  kind != .payout || (rules.minimumPayoutAtomic.map { (feeds[chain]?.payouts[event.subject]?.coinbaseReward ?? -1) >= $0 } ?? true) else {
                 event.notificationState = "suppressed"
                 continue
             }
             let content = UNMutableNotificationContent()
             content.title = kind.title
-            content.subtitle = profile.name
-            if [.daily,.weekly,.monthly,.orphanRate].contains(kind) { content.body = event.subject }
-            content.sound = .default
+            content.subtitle = "\(profile.displayName(feeds)) · \(chain.label)"
+            if kind == .payout, let payment = feeds[chain]?.payouts[event.subject] {
+                content.body = xmr(Decimal(payment.coinbaseReward)) ?? ""
+            } else if [.daily,.weekly,.monthly,.orphanRate].contains(kind) { content.body = event.subject }
+            content.sound = rules.sound == false ? nil : .default
             content.threadIdentifier = "\(profile.id):\(kind.rawValue)"
             content.userInfo = ["kind": kind.rawValue, "subject": event.subject, "profile": profile.id.uuidString,
                                 "chain": event.chainCode]
@@ -154,7 +187,7 @@ final class Monitoring {
         let states = Array(feeds.values)
         let fraction = states.compactMap(\.rewardShare).max()
         WidgetSnapshot.save(.init(
-            miner: profile.name, revenue: total.map { Money.xmr($0).description },
+            miner: profile.displayName(feeds), revenue: total.map { Money.xmr($0).description },
             active: complete ? states.reduce(0) { $0 + $1.active.count } : nil,
             latestPayout: wallet.payouts.map { Date(timeIntervalSince1970: Double($0.timestamp)) }.max(),
             shareFraction: complete ? fraction.map { NSDecimalNumber(decimal: $0).doubleValue } : nil,

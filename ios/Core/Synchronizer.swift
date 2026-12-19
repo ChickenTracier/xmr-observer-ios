@@ -24,8 +24,9 @@ struct ObserverSync: Sendable {
         do {
             async let poolRequest = client.pool(base)
             async let foundRequest = client.found(base)
-            async let indexedRequest = client.indexed(base, wallet)
-            let (pool, found, indexed) = try await (poolRequest, foundRequest, indexedRequest)
+            async let minerRequest = client.miner(base, wallet)
+            let (pool, found, miner) = try await (poolRequest, foundRequest, minerRequest)
+            let indexed = miner != nil
             let top = pool.sidechain.height
             let depth = pool.sidechain.window.blocks
             if indexed {
@@ -115,6 +116,7 @@ struct ObserverSync: Sendable {
             feed.pool = pool
             feed.blocks = found
             feed.indexed = indexed
+            feed.alias = miner?.nickname
             feed.health = ProviderHealth(lastSuccess: now, lastAttempt: now, failed: false)
             if original.health.failed { emit(.recovered, String(Int64(now.timeIntervalSince1970)), base.host ?? "", now) }
             if feed.observations.last.map({ now.timeIntervalSince($0.at) >= 300 }) ?? true {

@@ -9,6 +9,16 @@ struct Rules: Codable {
     var shareHours = 24
     var payoutHours = 72
     var orphanPercent = 20.0
+    var chains: Set<Chain>?
+    var muted: Bool?
+    var sound: Bool?
+    var background: Bool?
+    var archived: Bool?
+    var minimumPayoutAtomic: Int64?
+
+    func allows(_ kind: EventKind, on chain: Chain) -> Bool {
+        muted != true && archived != true && enabled.contains(kind) && (chains?.contains(chain) ?? true)
+    }
 
     func deliveryDate(_ now: Date, calendar: Calendar = .current) -> Date {
         let hour = calendar.component(.hour, from: now)
@@ -46,6 +56,15 @@ final class MinerProfile {
         set { rulesData = try? JSONEncoder().encode(newValue) }
     }
 
+    var localNickname: String? {
+        let addressLabel = ProfileValidation.abbreviated(wallet)
+        return name.isEmpty || name == addressLabel ? nil : name
+    }
+
+    func displayName(_ feeds: [Chain: Feed]) -> String {
+        localNickname ?? Chain.observed.compactMap { feeds[$0]?.alias }.first ?? ProfileValidation.abbreviated(wallet)
+    }
+
     // Keep compatible public-endpoint snapshots from earlier versions.
     var streamFingerprint: String { "\(wallet):\(chainCode):" }
 }
@@ -55,7 +74,8 @@ enum WalletSelection {
     static let key = "selectedMiner"
 
     static func current(in profiles: [MinerProfile], preferred: String) -> MinerProfile? {
-        profiles.first { $0.id.uuidString == preferred } ?? profiles.first
+        let available = profiles.filter { $0.rules.archived != true }
+        return available.first { $0.id.uuidString == preferred } ?? available.first
     }
 
     static func current(_ context: ModelContext) throws -> MinerProfile? {

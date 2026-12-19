@@ -18,6 +18,7 @@ struct Dashboard: View {
                 hero
                 summary
                 payouts
+                poolLinks
                 sidechains
             }
             .frame(maxWidth: 1050)
@@ -35,9 +36,15 @@ struct Dashboard: View {
                     .font(.subheadline.weight(.semibold)).padding(9)
                     .background(.white.opacity(0.13), in: Circle())
                     .accessibilityHidden(true)
-                Text(ProfileValidation.abbreviated(profile.wallet))
-                    .font(.subheadline.monospaced().weight(.medium))
-                    .accessibilityIdentifier("activeWallet")
+                VStack(alignment: .leading, spacing: 3) {
+                    let abbreviated = ProfileValidation.abbreviated(profile.wallet)
+                    if profile.displayName(feeds) != abbreviated {
+                        Text(profile.displayName(feeds)).font(.subheadline.weight(.semibold))
+                    }
+                    Text(abbreviated)
+                        .font(.subheadline.monospaced().weight(.medium))
+                        .accessibilityIdentifier("activeWallet")
+                }
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -140,6 +147,31 @@ struct Dashboard: View {
         }
         .padding(16)
         .dashboardSurface()
+    }
+
+    private var poolLinks: some View {
+        VStack(spacing: 0) {
+            NavigationLink { PoolAnalytics(defaultFeeds: feeds) } label: {
+                dashboardLink("Pool analytics", icon: "chart.xyaxis.line")
+            }
+            Divider().padding(.leading, 15)
+            NavigationLink { MiningRules(kind: .pool) } label: {
+                dashboardLink("Pool rules", icon: "book")
+            }
+        }
+        .dashboardSurface()
+    }
+
+    private func dashboardLink(_ title: LocalizedStringKey, icon: String) -> some View {
+        HStack {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary).accessibilityHidden(true)
+        }
+        .foregroundStyle(.primary)
+        .padding(15)
+        .contentShape(Rectangle())
     }
 
     private var sidechains: some View {
