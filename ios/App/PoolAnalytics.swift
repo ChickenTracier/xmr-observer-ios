@@ -43,7 +43,7 @@ struct PoolAnalytics: View {
                 }
             }
             Section("Blocks observed") {
-                if let feed { discoveries(feed) }
+                if let feed, feed.health.lastSuccess != nil { discoveries(feed) }
                 else { Text("Unavailable").foregroundStyle(.secondary) }
             }
             if let feed {
