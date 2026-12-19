@@ -187,10 +187,10 @@ struct TrendCharts: View {
 extension EventKind {
     var chartColor: Color {
         switch self {
-        case .payout: .orange
-        case .share: .blue
-        case .uncle: .teal
-        case .orphan: .purple
+        case .payout: return .orange
+        case .share: return .blue
+        case .uncle: return .teal
+        case .orphan: return .purple
         default:
             let palette: [Color] = [.pink, .indigo, .mint, .cyan, .brown, .red, .green, .gray]
             let index = Self.allCases.firstIndex(of: self) ?? 0
