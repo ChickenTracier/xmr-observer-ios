@@ -71,11 +71,15 @@ jobs:
               "Payload/XMRObserver.app": ("XMRObserver", "app.xmrobserver.monitor"),
               "Payload/XMRObserver.app/PlugIns/XMRWidgets.appex": ("XMRWidgets", "app.xmrobserver.monitor.widgets"),
           }
+          with open("LICENSE", "rb") as license_file:
+              license_text = license_file.read()
           with zipfile.ZipFile(sys.argv[1]) as ipa:
               if damaged := ipa.testzip():
                   sys.exit(f"Invalid ZIP entry: {damaged}")
               for path, (executable, bundle_id) in targets.items():
                   ipa.getinfo(f"{path}/{executable}")
+                  if ipa.read(f"{path}/LICENSE") != license_text:
+                      sys.exit(f"Unexpected license file: {path}")
                   info = plistlib.loads(ipa.read(f"{path}/Info.plist"))
                   if info.get("CFBundleIdentifier") != bundle_id or info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]:
                       sys.exit(f"Invalid iOS device bundle: {path}")

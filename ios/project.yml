@@ -18,6 +18,8 @@ targets:
       - App
       - Core
       - Shared
+      - path: ../LICENSE
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:
@@ -41,7 +43,11 @@ targets:
   XMRWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets, Shared]
+    sources:
+      - Widgets
+      - Shared
+      - path: ../LICENSE
+        buildPhase: resources
     info:
       path: Widgets/Info.plist
       properties:
