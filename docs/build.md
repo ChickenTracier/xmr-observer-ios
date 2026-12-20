@@ -30,3 +30,5 @@ From the repository root, run `scripts/test.sh` (or `swift test --package-path i
 To run XCTest in Xcode, select an installed iPhone simulator and use **Product → Test**. The UI suite checks onboarding, Dashboard refresh, wallet switching and preferences, and the Activity and Analytics chart views.
 
 On GitHub, **Build IPA** runs on pushes to `main` and can be dispatched manually. Download `XMRObserver-unsigned-IPA` from the run's artifacts. **Tests** runs on pull requests and can be dispatched independently. It uploads the XCTest result bundle.
+
+Once a build triggered by a push to `main` succeeds, it publishes a Nightly prerelease. Each tag contains the commit hash so you can match the unsigned IPA and its SHA-256 checksum to the source.

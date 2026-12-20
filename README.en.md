@@ -30,6 +30,8 @@ Choose the **XMRObserver** scheme and an iPhone or iPad simulator in Xcode. To i
 
 The GitHub Actions workflows run separately. **Build IPA** packages an unsigned arm64 release for iPhone and iPad, and **Tests** runs the Swift core suite and iOS simulator tests. [Build IPA](https://github.com/ChickenTracier/xmr-observer-ios/actions/workflows/build-ipa.yml) · [Tests](https://github.com/ChickenTracier/xmr-observer-ios/actions/workflows/tests.yml)
 
+Every successful build after a push to `main` publishes a Nightly prerelease with the IPA and its SHA-256 checksum. [Nightly](https://github.com/ChickenTracier/xmr-observer-ios/releases)
+
 ## License
 
 XMR Observer uses **MITNC-1.0 (MIT + NO CLAUDE)**. See [LICENSE](LICENSE) for the terms.

@@ -30,6 +30,8 @@ open XMRObserver.xcodeproj
 
 GitHub Actions 将真机打包和测试分开。**Build IPA** 生成未签名的 arm64 Release IPA，**Tests** 跑 Swift 核心测试和 iOS 模拟器测试。[Build IPA](https://github.com/ChickenTracier/xmr-observer-ios/actions/workflows/build-ipa.yml) · [Tests](https://github.com/ChickenTracier/xmr-observer-ios/actions/workflows/tests.yml)
 
+每次推送到 `main`，构建成功后会在 **Releases** 发布一个 Nightly 预发布，附上对应提交的 IPA 和 SHA-256 校验文件。[Nightly](https://github.com/ChickenTracier/xmr-observer-ios/releases)
+
 ## 许可证
 
 项目采用 **MITNC-1.0（MIT + NO CLAUDE）**，具体条款见 [LICENSE](LICENSE)。

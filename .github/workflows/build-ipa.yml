@@ -99,3 +99,41 @@ jobs:
         run: |
           printf '### Release archive\n\n[Download XMRObserver-unsigned.ipa](%s)\n\n' "$IPA_URL" >> "$GITHUB_STEP_SUMMARY"
           printf 'Device architecture: arm64. This IPA requires Apple signing before installation.\n' >> "$GITHUB_STEP_SUMMARY"
+  nightly:
+    name: Publish Nightly prerelease
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: ipa
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: nightly-release-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: XMRObserver-unsigned-IPA
+      - name: Publish IPA and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          day=$(date -u +%F)
+          tag="nightly-${GITHUB_SHA:0:12}"
+          sha256sum XMRObserver-unsigned.ipa > SHA256SUMS.txt
+          cat > release-notes.md <<EOF
+          Nightly build of XMR Observer for iPhone and iPad (iOS/iPadOS 18+).
+
+          The arm64 IPA includes the Home Screen widget and requires Apple signing before installation. Check the download against \`SHA256SUMS.txt\`.
+
+          Built from \`$GITHUB_SHA\`. [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+          EOF
+          if release=$(gh release view "$tag" --json url,assets 2>/dev/null); then
+            jq -e '[.assets[].name] | index("XMRObserver-unsigned.ipa") != null and index("SHA256SUMS.txt") != null' <<<"$release"
+            url=$(jq -r .url <<<"$release")
+          else
+            url=$(gh release create "$tag" --target "$GITHUB_SHA" --title "Nightly $day · ${GITHUB_SHA:0:7}" \
+              --prerelease --latest=false --notes-file release-notes.md \
+              XMRObserver-unsigned.ipa SHA256SUMS.txt)
+          fi
+          printf '### Nightly\n\n[Download the prerelease](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
