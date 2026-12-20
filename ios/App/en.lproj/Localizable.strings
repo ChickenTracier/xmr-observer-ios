@@ -264,9 +264,9 @@
 
 "Done" = "Done";
 "Data refresh" = "Data refresh";
-"Nickname, address, and background refresh" = "Nickname, address, and background refresh";
+"Nickname & address" = "Nickname & address";
 "Estimates" = "Estimates";
-"Hashrate, power, and electricity costs" = "Hashrate, power, and electricity costs";
+"Hashrate & costs" = "Hashrate & costs";
 "Changes save automatically." = "Changes save automatically.";
 "Notification presets" = "Notification presets";
 "Presets change event categories. Sidechains, thresholds, and delivery settings stay the same." = "Presets change event categories. Sidechains, thresholds, and delivery settings stay the same.";

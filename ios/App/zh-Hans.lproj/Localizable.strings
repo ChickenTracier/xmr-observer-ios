@@ -264,9 +264,9 @@
 
 "Done" = "完成";
 "Data refresh" = "数据刷新";
-"Nickname, address, and background refresh" = "昵称、地址和后台刷新";
+"Nickname & address" = "昵称与地址";
 "Estimates" = "估算";
-"Hashrate, power, and electricity costs" = "算力、耗电和电费";
+"Hashrate & costs" = "算力与电费";
 "Changes save automatically." = "更改会自动保存。";
 "Notification presets" = "通知预设";
 "Presets change event categories. Sidechains, thresholds, and delivery settings stay the same." = "预设只调整通知类别，保留已选侧链、阈值和送达设置。";

@@ -26,7 +26,7 @@ struct WalletPreferences: View {
                         WalletIdentity(profile: profile, feeds: feeds, save: saveProfile, saveRules: saveRules)
                             .toolbar { PreferenceDone(close: { dismiss() }) }
                     } label: {
-                        PreferenceLabel(title: "Wallet", detail: "Nickname, address, and background refresh",
+                        PreferenceLabel(title: "Wallet", detail: "Nickname & address",
                                         icon: "wallet.bifold", tint: .accentColor)
                     }
 
@@ -42,7 +42,7 @@ struct WalletPreferences: View {
                         WalletEstimates(profile: profile, save: saveProfile)
                             .toolbar { PreferenceDone(close: { dismiss() }) }
                     } label: {
-                        PreferenceLabel(title: "Estimates", detail: "Hashrate, power, and electricity costs",
+                        PreferenceLabel(title: "Estimates", detail: "Hashrate & costs",
                                         icon: "gauge.with.dots.needle.50percent", tint: .teal)
                     }
                 } footer: {
@@ -355,25 +355,29 @@ private struct PreferenceNumberField: View {
 }
 
 private struct PreferenceLabel: View {
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 36
+
     let title: LocalizedStringKey
     let detail: LocalizedStringKey
     let icon: String
     let tint: Color
 
     var body: some View {
-        Label {
+        let spacing: CGFloat = 12
+        let titleInset = iconSize + spacing
+        HStack(spacing: spacing) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: iconSize, height: iconSize)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).foregroundStyle(.primary)
                 Text(detail).font(.footnote).foregroundStyle(.secondary)
             }
-        } icon: {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(tint)
-                .padding(7)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
         }
+        .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] + titleInset }
     }
 }
 
